@@ -34,8 +34,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: n4berius/halOS
-          # Back to main before this merges: the halOS side of machines without internet.
-          ref: claude/project-thread-pco72c
           path: halos-checkout
           persist-credentials: false
       - name: DESIGN.md is halOS's
