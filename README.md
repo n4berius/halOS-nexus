@@ -2,7 +2,27 @@
 
 One web page for all your [halOS](https://github.com/n4berius/halOS) machines. You run it yourself, in Docker, Podman or LXC.
 
-It is at the very start, not released yet, and has only been tried against stand-ins, not real machines.
+<p align="center">
+  <a href="https://n4berius.github.io/halOS/">Website</a> ·
+  <a href="https://github.com/n4berius/halOS">halOS, the server</a> ·
+  <a href="https://github.com/n4berius/halOS-desktop">Apps for computer and phone</a> ·
+  <b>halOS Nexus, for several machines</b>
+</p>
+
+> [!WARNING]
+> **At the very start.** Version 0.1.0 is published, and it has only been tried against stand-ins, not real machines.
+
+![Three machines on one page](docs/images/overview.webp)
+
+<sub>Made-up machines, here and below.</sub>
+
+| One machine | One address for apps |
+|---|---|
+| ![The models of one machine](docs/images/machine.webp) | ![The address and keys for apps](docs/images/connect.webp) |
+
+On a phone:
+
+<img src="docs/images/phone.webp" alt="The overview on a phone" width="240">
 
 ## What it does
 
