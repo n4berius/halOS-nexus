@@ -121,3 +121,5 @@ a.card:hover { border-color: var(--ctl); }
 .settings { display: grid; gap: 12px; max-width: 520px; }
 .settings label { min-width: 0; }
 .log { max-height: 60vh; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; background: var(--fr); border-radius: var(--radius); padding: 10px; }
+.rows .copying { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.list { max-height: 50vh; overflow: auto; margin-top: 12px; }

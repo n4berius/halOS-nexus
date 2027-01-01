@@ -3,6 +3,7 @@
 mod auth;
 mod bring;
 mod code;
+mod library;
 mod machines;
 mod proxy;
 mod store;
@@ -28,6 +29,7 @@ pub struct App {
     machines: machines::Machines,
     proxy: proxy::Proxy,
     shown: bring::Shown,
+    library: library::Library,
 }
 
 pub type Shared = Arc<App>;
@@ -122,6 +124,13 @@ fn routes(app: Shared, pages: PathBuf) -> Router {
         )
         .route("/machines/{id}/do/{*path}", any(machines::command))
         .route("/machines/{id}/bring", get(bring::look).post(bring::take))
+        .route("/library", get(library::shown).post(library::add))
+        .route("/library/{engine}/{model}", delete(library::remove))
+        .route("/library/{engine}/{model}/copy", post(library::begin_copy))
+        .route(
+            "/library/{engine}/{model}/copy/{machine}",
+            delete(library::stop_copy),
+        )
         .fallback(async || StatusCode::NOT_FOUND)
         .layer(middleware::from_fn(own_page));
     let mut all = Router::new()
@@ -159,7 +168,13 @@ async fn main() -> Result<()> {
             format!("HALOS_NEXUS_PROXY is the IP address of your reverse proxy, not {ip}")
         })?),
     };
+    let library = library::Library::open(
+        &data,
+        setting("HALOS_NEXUS_HF", "https://huggingface.co"),
+        setting("HALOS_NEXUS_GITHUB", "https://raw.githubusercontent.com"),
+    )?;
     let app = Arc::new(App {
+        library,
         store: store::Store::open(data)?,
         auth: auth::Auth::new(proxy)?,
         machines: machines::Machines::default(),

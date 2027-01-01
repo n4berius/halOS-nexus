@@ -45,7 +45,7 @@ def main():
         machine = Run(HALOS_DEV_DIR=os.path.join(tmp, "halos"), HALOS_LISTEN_LINK=f"127.0.0.1:{link}")
         runs.append(machine)
         binary = os.environ.get("NEXUS_BIN", os.path.join(ROOT, "target", "debug", "halos-nexus"))
-        env = {**os.environ, "HALOS_NEXUS_LISTEN": f"127.0.0.1:{port}", "HALOS_NEXUS_DATA": os.path.join(tmp, "nexus"), "HALOS_NEXUS_PAGES": os.path.join(ROOT, "ui", "dist")}
+        env = {**os.environ, "HALOS_NEXUS_LISTEN": f"127.0.0.1:{port}", "HALOS_NEXUS_DATA": os.path.join(tmp, "nexus"), "HALOS_NEXUS_PAGES": os.path.join(ROOT, "ui", "dist"), "HALOS_NEXUS_HF": machine.hf, "HALOS_NEXUS_GITHUB": machine.hf + "/gh"}
         said = os.path.join(tmp, "nexus.log")
         with open(said, "w") as out:
             server = subprocess.Popen([binary], env=env, stdout=out)
@@ -149,6 +149,26 @@ def main():
         wait("the self-test", lambda: (x := nexus.api("GET", on("self-test")))["step"] is None and x["report"] and x["report"]["finished"], 180)
         wait("the engine", lambda: nexus.api("GET", "/machines")[0]["status"]["state"] == "running", 90)
 
+        step("The library downloads a model once, and copies it to the machine")
+        seen = wait("the offer", lambda: (x := nexus.api("GET", "/library"))["offered"] and x, 30)
+        here = {m["id"] for m in nexus.api("GET", on("models"))["installed"]}
+        new = min((m for m in seen["offered"] if m["engine"] == "halogen" and m["id"] not in here), key=lambda m: m["gib"])
+        one = f"/library/{new['engine']}/{new['id']}"
+        nexus.api("POST", one + "/copy", {"machine": id_}, expect=404)
+        nexus.api("POST", "/library", {"engine": new["engine"], "id": "no-such-model"}, expect=404)
+        nexus.api("POST", "/library", {"engine": new["engine"], "id": new["id"]})
+        entry = lambda: next(m for m in nexus.api("GET", "/library")["models"] if m["id"] == new["id"])
+        got = wait("the download to Nexus", lambda: (x := entry())["whole"] and x, 180)
+        check(got["bytes"] > 0 and not got["machines"][0]["here"], f"{got}")
+        nexus.api("POST", one + "/copy", {"machine": id_})
+        def arrived():
+            x = entry()["machines"][0]
+            check(not x["copy"] or not x["copy"]["error"], f"the copy failed: {x}")
+            return x["here"]
+        wait("the copy", arrived, 180)
+        check(any(m["id"] == new["id"] for m in nexus.api("GET", on("models"))["installed"]), "the machine doesn't list it")
+        check(entry()["machines"][0]["copy"] is None, "the finished copy stays listed")
+
         step("Apps use it through Nexus's address, with a key of Nexus")
         key = nexus.api("POST", "/keys", {"name": "app"})["secret"]
         listed = json.loads(nexus.raw("GET", "/v1/models", headers={"Authorization": "Bearer " + key}).read())
@@ -175,7 +195,7 @@ def main():
         kim.api("POST", "/login", {"name": "kim", "password": "not this one"}, expect=403)
         kim.api("POST", "/login", {"name": "kim", "password": PASSWORD})
         check(kim.api("GET", "/keys") == [], "Kim sees another's keys")
-        for method, path in (("GET", "/machines"), ("GET", "/users"), ("GET", "/overview"), ("GET", on("models"))):
+        for method, path in (("GET", "/machines"), ("GET", "/users"), ("GET", "/overview"), ("GET", "/library"), ("GET", on("models"))):
             kim.api(method, path, expect=403)
         theirs = kim.api("POST", "/keys", {"name": "kim's"})["secret"]
         one = next(k["id"] for k in nexus.api("GET", "/keys") if k["name"] == "app")

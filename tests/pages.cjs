@@ -24,7 +24,7 @@ const { NEXUS, PASSWORD, MACHINE, SHOTS } = process.env
     await page.getByLabel('Name').fill('sam')
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
-    for (const [name, hash, heading] of [['overview', '', 'Overview'], ['machine', 'machine/' + MACHINE, null], ['engines', 'machine/' + MACHINE + '/engines', null], ['settings', 'machine/' + MACHINE + '/engines/halogen', null], ['updates', 'machine/' + MACHINE + '/updates', null], ['logs', 'machine/' + MACHINE + '/logs', null], ['status', 'machine/' + MACHINE + '/status', null], ['add', 'add', 'Add a machine'], ['connect', 'connect', 'Connect an app'], ['users', 'users', 'Users'], ['password', 'password', 'Your password']]) {
+    for (const [name, hash, heading] of [['overview', '', 'Overview'], ['machine', 'machine/' + MACHINE, null], ['engines', 'machine/' + MACHINE + '/engines', null], ['settings', 'machine/' + MACHINE + '/engines/halogen', null], ['updates', 'machine/' + MACHINE + '/updates', null], ['logs', 'machine/' + MACHINE + '/logs', null], ['status', 'machine/' + MACHINE + '/status', null], ['add', 'add', 'Add a machine'], ['library', 'library', 'Library'], ['connect', 'connect', 'Connect an app'], ['users', 'users', 'Users'], ['password', 'password', 'Your password']]) {
       await page.goto(`${NEXUS}/#/${hash}`)
       await page.getByRole('heading', { level: 1, ...(heading ? { name: heading } : {}) }).waitFor()
       if (name === 'machine') await page.getByText('In use').waitFor()

@@ -14,6 +14,8 @@ RUN cargo build --release --locked
 
 FROM docker.io/library/debian:bookworm-slim@sha256:8fc23199a66929a35c183c2592c022cd5a99f07fd512fc0e1b9cee4b7329fe2c
 COPY --from=server /src/target/release/halos-nexus /usr/local/bin/
+# To know the sites it downloads models from.
+COPY --from=server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=page /ui/dist /usr/share/halos-nexus
 # It needs no rights of its own: one folder to write to, and a port above 1024.
 RUN install -d -o 10001 -g 10001 -m 700 /data
