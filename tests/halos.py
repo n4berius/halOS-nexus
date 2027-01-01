@@ -46,7 +46,9 @@ def main():
         runs.append(machine)
         binary = os.environ.get("NEXUS_BIN", os.path.join(ROOT, "target", "debug", "halos-nexus"))
         env = {**os.environ, "HALOS_NEXUS_LISTEN": f"127.0.0.1:{port}", "HALOS_NEXUS_DATA": os.path.join(tmp, "nexus"), "HALOS_NEXUS_PAGES": os.path.join(ROOT, "ui", "dist")}
-        server = subprocess.Popen([binary], env=env)
+        said = os.path.join(tmp, "nexus.log")
+        with open(said, "w") as out:
+            server = subprocess.Popen([binary], env=env, stdout=out)
         machine.start()
         box = Client(machine.base)
         box.api("POST", "/setup", {"password": PASSWORD})
@@ -61,9 +63,12 @@ def main():
 
         step("The first visitor makes the admin, and nobody after")
         check(nexus.api("GET", "/session")["setup"], "Nexus has an admin already")
-        nexus.api("POST", "/setup", {"name": "sam", "password": "short"}, expect=400)
-        nexus.api("POST", "/setup", {"name": "sam", "password": PASSWORD})
-        Nexus(nexus.base).api("POST", "/setup", {"name": "eve", "password": PASSWORD}, expect=409)
+        with open(said) as f:
+            code = f.read().split("Setup code for the first admin: ")[1].split()[0]
+        nexus.api("POST", "/setup", {"code": "wrong", "name": "sam", "password": PASSWORD}, expect=403)
+        nexus.api("POST", "/setup", {"code": code, "name": "sam", "password": "short"}, expect=400)
+        nexus.api("POST", "/setup", {"code": code, "name": "sam", "password": PASSWORD})
+        Nexus(nexus.base).api("POST", "/setup", {"code": code, "name": "eve", "password": PASSWORD}, expect=409)
         Nexus(nexus.base).api("GET", "/machines", expect=401)
 
         step("Another site's page can't change anything")

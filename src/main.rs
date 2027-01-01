@@ -153,9 +153,15 @@ async fn main() -> Result<()> {
     let listen = setting("HALOS_NEXUS_LISTEN", "0.0.0.0:8740");
     let data = PathBuf::from(setting("HALOS_NEXUS_DATA", "/data"));
     let pages = PathBuf::from(setting("HALOS_NEXUS_PAGES", "ui/dist"));
+    let proxy = match setting("HALOS_NEXUS_PROXY", "").as_str() {
+        "" => None,
+        ip => Some(ip.parse().with_context(|| {
+            format!("HALOS_NEXUS_PROXY is the IP address of your reverse proxy, not {ip}")
+        })?),
+    };
     let app = Arc::new(App {
         store: store::Store::open(data)?,
-        auth: auth::Auth::default(),
+        auth: auth::Auth::new(proxy)?,
         machines: machines::Machines::default(),
         proxy: proxy::Proxy::default(),
         shown: bring::Shown::default(),
@@ -165,6 +171,9 @@ async fn main() -> Result<()> {
         .await
         .with_context(|| format!("can't listen on {listen}"))?;
     println!("halOS Nexus is at http://{listen}");
+    if app.store.read(|s| s.users.is_empty()) {
+        println!("Setup code for the first admin: {}", app.auth.setup_code);
+    }
     let serving = axum::serve(
         listener,
         routes(app.clone(), pages).into_make_service_with_connect_info::<SocketAddr>(),

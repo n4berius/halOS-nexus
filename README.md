@@ -25,15 +25,19 @@ cd halOS-nexus
 docker compose up -d --build
 ```
 
-Then open `http://<this computer>:8740`. **The first visitor makes the admin account,** so open it right away.
+Then open `http://<this computer>:8740` and make the admin account. It asks for the setup code that Nexus wrote in its log: `docker compose logs nexus`.
 
-On each halOS machine, open **Settings**, **Other machines**, choose **Join another halOS**, and type what it shows under **Add a machine** in Nexus.
+On each halOS machine, open **Settings**, **Other machines**, choose **Connect to halOS Nexus**, and type what it shows under **Add a machine** in Nexus.
 
-Nexus serves plain http. Use it on your own network only, or put a reverse proxy with https in front of it.
+## Put https in front of it
+
+Nexus has no https of its own. Over plain http, passwords, API keys and what people ask the models cross your network unencrypted. Before others use it, put a reverse proxy with https in front of it, and don't open port 8740 to the internet.
+
+Set `HALOS_NEXUS_PROXY` to the IP address that the proxy's requests come from. Nexus then believes the proxy about each visitor's address, so that one person's wrong passwords don't lock out everybody.
 
 ## Keep it safe
 
-Everything is in the `nexus` volume, including what Nexus uses to manage your machines. Treat a copy of it like a password.
+Everything is in the `nexus` volume, including what Nexus uses to manage your machines and the hashes of all passwords and keys. Whoever reads it can manage every connected machine. Guard it, and any backup of it, like a password.
 
 ## Settings
 
@@ -42,3 +46,4 @@ Everything is in the `nexus` volume, including what Nexus uses to manage your ma
 | `HALOS_NEXUS_LISTEN` | `0.0.0.0:8740` | where it listens |
 | `HALOS_NEXUS_DATA` | `/data` | what it keeps |
 | `HALOS_NEXUS_NAME` | the address in your browser | what machines call this Nexus |
+| `HALOS_NEXUS_PROXY` | none | the IP address of your reverse proxy |

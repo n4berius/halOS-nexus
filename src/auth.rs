@@ -34,15 +34,21 @@ pub struct Auth {
     wrong: Mutex<(Instant, HashMap<IpAddr, u32>, u32)>,
     /// Passwords are costly to check on purpose, so only a few at a time.
     hashing: Semaphore,
+    /// Asked for once, to make the first admin.
+    pub setup_code: String,
+    /// The reverse proxy whose word on a visitor's address counts.
+    proxy: Option<IpAddr>,
 }
 
-impl Default for Auth {
-    fn default() -> Auth {
-        Auth {
+impl Auth {
+    pub fn new(proxy: Option<IpAddr>) -> anyhow::Result<Auth> {
+        Ok(Auth {
             sessions: Mutex::default(),
             wrong: Mutex::new((Instant::now(), HashMap::new(), 0)),
             hashing: Semaphore::new(2),
-        }
+            setup_code: random_hex(4)?,
+            proxy,
+        })
     }
 }
 
@@ -188,16 +194,55 @@ pub struct Sign {
     password: String,
 }
 
-/// The first visitor makes the first admin, as on halOS.
+#[derive(Deserialize)]
+pub struct Setup {
+    /// What Nexus wrote in its log when it started, so that nobody else gets there first.
+    code: String,
+    name: String,
+    password: String,
+}
+
+/// Who a request comes from. Behind the one reverse proxy that was named, the address that the
+/// proxy added; from anyone else a header like that means nothing.
+fn visitor(app: &App, peer: IpAddr, headers: &HeaderMap) -> IpAddr {
+    if app.auth.proxy != Some(peer) {
+        return peer;
+    }
+    headers
+        .get_all("x-forwarded-for")
+        .iter()
+        .next_back()
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.rsplit(',').next())
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(peer)
+}
+
+/// The first visitor who has the setup code makes the first admin.
 pub async fn setup(
     State(app): State<Shared>,
+    ConnectInfo(from): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
-    Json(b): Json<Sign>,
+    Json(b): Json<Setup>,
 ) -> Answer<Response> {
     let taken = || refuse(StatusCode::CONFLICT, "This Nexus has its admin already.");
     if !app.store.read(|s| s.users.is_empty()) {
         return taken();
     }
+    let from = visitor(&app, from.ip(), &headers);
+    if too_many(&app, from) {
+        return refuse(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many wrong tries. Wait ten minutes.",
+        );
+    }
+    if !same(b.code.trim(), &app.auth.setup_code) {
+        return refuse(
+            StatusCode::FORBIDDEN,
+            "That setup code isn't right. It is in the log of Nexus.",
+        );
+    }
+    took_back(&app, from);
     let name = checked_name(&b.name)?;
     let user = new_user(&app, &b.password, Role::Admin).await?;
     let first = app.store.change(|s| {
@@ -263,7 +308,7 @@ pub async fn login(
     Json(b): Json<Sign>,
 ) -> Answer<Response> {
     let name = b.name.trim().to_lowercase();
-    right(&app, from.ip(), &name, b.password).await?;
+    right(&app, visitor(&app, from.ip(), &headers), &name, b.password).await?;
     Ok(with_cookie(start(&app, &name, &headers)?))
 }
 
@@ -288,7 +333,7 @@ pub async fn password(
     headers: HeaderMap,
     Json(b): Json<NewPassword>,
 ) -> Answer<Response> {
-    right(&app, from.ip(), &me.name, b.old).await?;
+    right(&app, visitor(&app, from.ip(), &headers), &me.name, b.old).await?;
     let user = new_user(&app, &b.new, me.role).await?;
     app.store.change(|s| {
         if let Some(u) = s.users.get_mut(&me.name) {
@@ -447,7 +492,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("nexus-tries-{}", std::process::id()));
         let app = App {
             store: crate::store::Store::open(dir.clone()).unwrap(),
-            auth: Auth::default(),
+            auth: Auth::new(None).unwrap(),
             machines: Default::default(),
             proxy: Default::default(),
             shown: Default::default(),
@@ -458,6 +503,27 @@ mod tests {
         }
         assert!(too_many(&app, one));
         assert!(!too_many(&app, "192.0.2.2".parse().unwrap()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn only_the_named_proxy_says_who_a_visitor_is() {
+        let dir = std::env::temp_dir().join(format!("nexus-proxy-{}", std::process::id()));
+        let proxy: IpAddr = "192.0.2.9".parse().unwrap();
+        let app = App {
+            store: crate::store::Store::open(dir.clone()).unwrap(),
+            auth: Auth::new(Some(proxy)).unwrap(),
+            machines: Default::default(),
+            proxy: Default::default(),
+            shown: Default::default(),
+        };
+        let mut headers = HeaderMap::new();
+        let said = "10.0.0.1, 198.51.100.7".parse().unwrap();
+        headers.insert("x-forwarded-for", said);
+        let other: IpAddr = "192.0.2.1".parse().unwrap();
+        assert_eq!(visitor(&app, other, &headers), other);
+        let added: IpAddr = "198.51.100.7".parse().unwrap();
+        assert_eq!(visitor(&app, proxy, &headers), added);
         let _ = std::fs::remove_dir_all(dir);
     }
 }

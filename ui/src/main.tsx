@@ -16,12 +16,14 @@ const Brand = () => <div class="brand"><img src="/icon.svg" alt="" />halOS Nexus
 function Gate({ setup, done }: { setup: boolean; done: () => unknown }) {
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
+  const [code, setCode] = useState('')
   return (
     <main class="narrow">
       <Brand />
       <h1>{setup ? 'Make the admin account' : 'Sign in'}</h1>
-      {setup && <p class="mut">This is the first visit. Choose a name and a password for whoever looks after your machines.</p>}
-      <Form ok={setup ? 'Create account' : 'Sign in'} run={async () => { await api('POST', setup ? '/setup' : '/login', { name, password }); await done() }}>
+      {setup && <p class="mut">This is the first visit. Choose a name and a password for whoever looks after your machines. The setup code is in the log of Nexus: <code>docker compose logs nexus</code> shows it.</p>}
+      <Form ok={setup ? 'Create account' : 'Sign in'} run={async () => { await api('POST', setup ? '/setup' : '/login', setup ? { code, name, password } : { name, password }); await done() }}>
+        {setup && <Field label="Setup code" value={code} set={setCode} />}
         <Field label="Name" value={name} set={setName} auto="username" />
         <Field label={setup ? 'Password, at least 8 characters' : 'Password'} type="password" value={password} set={setPassword} auto={setup ? 'new-password' : 'current-password'} />
       </Form>
