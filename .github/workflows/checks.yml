@@ -30,12 +30,11 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The halOS that Nexus is tried against. The branch has what Nexus needs: change this to main
-      # once it is merged there.
+      # The halOS that Nexus is tried against.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: n4berius/halOS
-          ref: claude/project-thread-u4gqgw
+          ref: main
           path: halos-checkout
           persist-credentials: false
       - name: DESIGN.md is halOS's

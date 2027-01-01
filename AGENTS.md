@@ -4,7 +4,7 @@ halOS Nexus is a self-hosted web app that looks after several [halOS](https://gi
 
 ## Who you work for
 
-- **For the maintainer** (`n4berius`): until they say the first version may go in, keep it in a draft pull request. After that you may merge your own pull requests once **Checks** passed on a recent `main`.
+- **For the maintainer** (`n4berius`): you may merge your own pull requests once **Checks** passed on a recent `main` and there is no conflict.
 - **For anyone else:** work in their fork and open a pull request. Don't expect to merge it.
 
 ## Rules
