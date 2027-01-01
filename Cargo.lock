@@ -519,6 +519,8 @@ dependencies = [
  "futures-util",
  "getrandom 0.4.4",
  "hmac",
+ "hyper",
+ "hyper-util",
  "libc",
  "nfs3_client",
  "nfs3_types",
@@ -530,6 +532,8 @@ dependencies = [
  "sha2",
  "spake2",
  "tokio",
+ "tokio-rustls",
+ "tower",
  "tower-http 0.7.1",
 ]
 

@@ -9,7 +9,7 @@ interface On { id: string; name: string; here: boolean; copy: Going | null }
 interface Model { engine: string; engine_name: string; id: string; name: string; bytes: number; whole: boolean; download: Going | null; machines: On[] }
 interface Share { id: string; kind: 'smb' | 'nfs'; name: string; user: string; looked: boolean; error: string | null }
 interface Offered { engine: string; engine_name: string; id: string; name: string; gib: number; shares: { id: string; name: string }[] }
-interface Library { models: Model[]; offered: Offered[]; old: string[]; shares: Share[]; used: number; free: number }
+interface Library { models: Model[]; offered: Offered[]; old: string[]; shares: Share[]; used: number; free: number; kept_for_machines: number }
 
 // Names come from machines, and go into an address.
 const at = (m: { engine: string; id: string }, more = '') => `/library/${encodeURIComponent(m.engine)}/${encodeURIComponent(m.id)}${more}`
@@ -146,6 +146,8 @@ export function LibraryPage() {
         <div class="rows">
           <div><span class="fill"><b>Nexus’s own storage</b><span class="mut sm">{gb(data.used)} used · {gb(data.free)} free</span>
             <span class="bar"><i style={{ width: (data.used + data.free ? (data.used / (data.used + data.free)) * 100 : 0) + '%' }} /></span></span></div>
+          {data.kept_for_machines > 0 && <div><span class="fill"><b>Kept for machines without internet</b><span class="mut sm">{gb(data.kept_for_machines)} of halOS and engines, so that the next machine gets them from here</span></span>
+            <Btn kind="d" run={async () => { if (await ask('Delete what is kept for machines? It is downloaded again when one asks.', 'Delete')) { await api('DELETE', '/mirror'); await reload() } }}>Delete</Btn></div>}
           {data.shares.map((s) => (
             <div key={s.id}>
               <span class="fill">

@@ -46,6 +46,8 @@ pub struct Status {
     pub gpu_busy: Option<f64>,
     pub temp_c: Option<f64>,
     pub tokens_per_s: Option<f64>,
+    /// Nexus passes on what it downloads.
+    pub closed: bool,
 }
 
 impl Status {
@@ -92,7 +94,7 @@ impl Machines {
     }
 }
 
-fn identity(app: &App) -> Result<Identity> {
+pub fn identity(app: &App) -> Result<Identity> {
     if let Some(i) = app.store.read(|s| s.identity.clone()) {
         return Ok(i);
     }
@@ -229,6 +231,7 @@ fn shown(app: &App) -> Value {
                 "online": online.is_some(),
                 "needs_update": online.as_ref().is_some_and(|s| s.protocol != PROTOCOL),
                 "busy": app.proxy.going(&m.id),
+                "closed": m.closed,
                 "status": online.or(last),
             })
         })
@@ -326,6 +329,7 @@ async fn pair(app: &App, address: &str, typed: &str, told: &str) -> Answer<Machi
         name: tidy_name(v["name"].as_str().unwrap_or("machine")),
         address: address.into(),
         told: told.into(),
+        closed: false,
     })
 }
 
@@ -393,6 +397,52 @@ pub async fn change(
         }
     })?;
     look_at(app.clone(), m).await;
+    Ok(Json(shown(&app)))
+}
+
+#[derive(Deserialize)]
+pub struct Closed {
+    on: bool,
+}
+
+/// Sets whether a machine gets its downloads from Nexus. The machine is told first, so that what
+/// Nexus shows is what it does.
+pub async fn set_closed(
+    State(app): State<Shared>,
+    _: Admin,
+    Path(id): Path<String>,
+    Json(b): Json<Closed>,
+) -> Answer<Json<Value>> {
+    let m = machine(&app, &id)?;
+    let keep = |on: bool| {
+        app.store.change(|s| {
+            for old in s.machines.iter_mut().filter(|o| o.id == id) {
+                old.closed = on;
+            }
+        })
+    };
+    // Before it is told, so that its first question is answered.
+    keep(b.on)?;
+    let sent = client(&app, &id)?
+        .put(format!("{}/link/closed", base(&m.address)))
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(json!({ "port": b.on.then_some(app.mirror.port) }).to_string())
+        .timeout(Duration::from_secs(15))
+        .send()
+        .await;
+    let why = match sent {
+        Ok(r) if r.status().is_success() => None,
+        Ok(r) if r.status() == StatusCode::NOT_FOUND => {
+            Some("Update its halOS first, while it still reaches the internet.")
+        }
+        Ok(_) => Some("The machine refused."),
+        Err(_) => Some("The machine doesn't answer."),
+    };
+    if let Some(why) = why {
+        keep(m.closed)?;
+        return refuse(StatusCode::BAD_GATEWAY, why);
+    }
+    look_at(app.clone(), machine(&app, &id)?).await;
     Ok(Json(shown(&app)))
 }
 

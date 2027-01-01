@@ -24,6 +24,7 @@ sys.path.insert(0, os.path.join(HALOS, "dev"))
 sys.dont_write_bytecode = True
 
 from api_test import PASSWORD, Client, Failed, Run, check, free_port, step, wait  # noqa: E402
+import closed  # noqa: E402
 
 
 class Nexus(Client):
@@ -118,14 +119,15 @@ EXPORT {{ Export_Id = 1; Path = {folder}/share; Pseudo = /share; Access_Type = R
 
 def main():
     tmp = tempfile.mkdtemp(prefix="nexus.")
-    runs, server, smb, nfs = [], None, None, []
+    runs, server, smb, nfs, net = [], None, None, [], None
     try:
         link, port = free_port(), free_port()
         step("Start halOS and Nexus")
-        machine = Run(HALOS_DEV_DIR=os.path.join(tmp, "halos"), HALOS_LISTEN_LINK=f"127.0.0.1:{link}")
+        net = closed.Closed(tmp, HALOS) if closed.ready() else None
+        machine = Run(HALOS_DEV_DIR=os.path.join(tmp, "halos"), HALOS_LISTEN_LINK=f"127.0.0.1:{link}", **(net.machine_env if net else {}))
         runs.append(machine)
         binary = os.environ.get("NEXUS_BIN", os.path.join(ROOT, "target", "debug", "halos-nexus"))
-        env = {**os.environ, "HALOS_NEXUS_LISTEN": f"127.0.0.1:{port}", "HALOS_NEXUS_DATA": os.path.join(tmp, "nexus"), "HALOS_NEXUS_PAGES": os.path.join(ROOT, "ui", "dist"), "HALOS_NEXUS_HF": machine.hf, "HALOS_NEXUS_GITHUB": machine.hf + "/gh"}
+        env = {**os.environ, "HALOS_NEXUS_LISTEN": f"127.0.0.1:{port}", "HALOS_NEXUS_DATA": os.path.join(tmp, "nexus"), "HALOS_NEXUS_PAGES": os.path.join(ROOT, "ui", "dist"), "HALOS_NEXUS_HF": machine.hf, "HALOS_NEXUS_GITHUB": machine.hf + "/gh", **(net.nexus_env if net else {})}
         said = os.path.join(tmp, "nexus.log")
         with open(said, "w") as out:
             server = subprocess.Popen([binary], env=env, stdout=out)
@@ -317,6 +319,11 @@ def main():
             wait("the model from the share", lambda: whole(nexus, new["id"]), 120)
             nexus.api("DELETE", f"/shares/{share['id']}")
 
+        if net:
+            closed.check_closed(net, nexus, box, id_, os.path.join(tmp, "halos"), os.path.join(tmp, "nexus"))
+        else:
+            print("     (no skopeo and docker-registry: a machine without internet isn't tried)")
+
         step("Apps use it through Nexus's address, with a key of Nexus")
         key = nexus.api("POST", "/keys", {"name": "app"})["secret"]
         listed = json.loads(nexus.raw("GET", "/v1/models", headers={"Authorization": "Bearer " + key}).read())
@@ -377,6 +384,8 @@ def main():
             print("---", *r.lines[-20:], sep="")
         raise SystemExit(f"FAILED: {e}")
     finally:
+        if net:
+            net.stop()
         for s in [smb, *reversed(nfs)]:
             if s:
                 s.terminate()

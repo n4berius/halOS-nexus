@@ -26,7 +26,7 @@ use crate::store::{Machine, hex, lock};
 use crate::{Answer, App, Shared, machines, refuse};
 
 /// Room left on the drive, for Nexus's own small files.
-const SPARE: u64 = 1 << 30;
+pub const SPARE: u64 = 1 << 30;
 /// How often the room left is looked at while a file arrives.
 const LOOK_AFTER: u64 = 64 << 20;
 const PIECE: usize = 1 << 20;
@@ -108,6 +108,21 @@ pub struct Library {
     /// Where models are published. Only the tests change it.
     hub: String,
     github: String,
+}
+
+/// The room left on the drive that holds `folder`.
+pub fn free(folder: &FilePath) -> u64 {
+    let Ok(path) = std::ffi::CString::new(folder.as_os_str().as_encoded_bytes()) else {
+        return 0;
+    };
+    // SAFETY: path is a C string and st is large enough for the call to fill.
+    unsafe {
+        let mut st: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path.as_ptr(), &mut st) != 0 {
+            return 0;
+        }
+        st.f_bavail * st.f_frsize
+    }
 }
 
 fn name(engine: &str, id: &str) -> (String, String) {
@@ -215,17 +230,7 @@ impl Library {
     }
 
     fn free(&self) -> u64 {
-        let Ok(path) = std::ffi::CString::new(self.folder.as_os_str().as_encoded_bytes()) else {
-            return 0;
-        };
-        // SAFETY: path is a C string and st is large enough for the call to fill.
-        unsafe {
-            let mut st: libc::statvfs = std::mem::zeroed();
-            if libc::statvfs(path.as_ptr(), &mut st) != 0 {
-                return 0;
-            }
-            st.f_bavail * st.f_frsize
-        }
+        free(&self.folder)
     }
 
     fn address(&self, f: &Part) -> Result<reqwest::Url> {
@@ -643,6 +648,7 @@ pub async fn shown(State(app): State<Shared>, _: Admin) -> Json<Value> {
         "shares": shares::shown(&app.shares),
         "used": used,
         "free": library.free(),
+        "kept_for_machines": app.mirror.used(),
     }))
 }
 

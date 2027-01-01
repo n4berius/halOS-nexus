@@ -5,6 +5,7 @@ mod bring;
 mod code;
 mod library;
 mod machines;
+mod mirror;
 mod nfs;
 mod proxy;
 mod shares;
@@ -33,6 +34,7 @@ pub struct App {
     shown: bring::Shown,
     library: library::Library,
     shares: shares::Shares,
+    mirror: mirror::Mirror,
 }
 
 pub type Shared = Arc<App>;
@@ -108,6 +110,12 @@ async fn overview(State(app): State<Shared>, _: auth::Admin) -> Json<Value> {
     }))
 }
 
+/// Deletes the downloads kept for machines without internet.
+async fn clear_mirror(State(app): State<Shared>, _: auth::Admin) -> Answer<Json<Value>> {
+    app.mirror.clear()?;
+    Ok(Json(json!({})))
+}
+
 fn routes(app: Shared, pages: PathBuf) -> Router {
     let api = Router::new()
         .route("/session", get(auth::session))
@@ -126,6 +134,8 @@ fn routes(app: Shared, pages: PathBuf) -> Router {
             put(machines::change).delete(machines::remove),
         )
         .route("/machines/{id}/do/{*path}", any(machines::command))
+        .route("/machines/{id}/closed", put(machines::set_closed))
+        .route("/mirror", delete(clear_mirror))
         .route("/machines/{id}/bring", get(bring::look).post(bring::take))
         .route("/library", get(library::shown).post(library::add))
         .route("/shares", post(shares::add))
@@ -180,9 +190,21 @@ async fn main() -> Result<()> {
         setting("HALOS_NEXUS_GITHUB", "https://raw.githubusercontent.com"),
     )?;
     let shares = shares::Shares::open(&data)?;
+    // Where machines without internet ask for their downloads. A container may pass it on under
+    // another number, which they are then told.
+    let machines = setting("HALOS_NEXUS_MACHINES", "0.0.0.0:8741");
+    let machines: SocketAddr = machines
+        .parse()
+        .with_context(|| format!("HALOS_NEXUS_MACHINES must be address:port, not {machines}"))?;
+    let told = setting("HALOS_NEXUS_MACHINES_PORT", &machines.port().to_string());
+    let told = told
+        .parse()
+        .with_context(|| format!("HALOS_NEXUS_MACHINES_PORT is a port, not {told}"))?;
+    let mirror = mirror::Mirror::open(&data, told)?;
     let app = Arc::new(App {
         library,
         shares,
+        mirror,
         store: store::Store::open(data)?,
         auth: auth::Auth::new(proxy)?,
         machines: machines::Machines::default(),
@@ -195,6 +217,18 @@ async fn main() -> Result<()> {
         tokio::spawn(async move {
             let _ = app.shares.look(&share).await;
         });
+    }
+    // One that can't listen there still does everything else.
+    match tokio::net::TcpListener::bind(machines).await {
+        Ok(l) => {
+            let app = app.clone();
+            tokio::spawn(async move {
+                if let Err(e) = mirror::serve(app, l).await {
+                    eprintln!("halos-nexus: downloads for machines stopped: {e:#}");
+                }
+            });
+        }
+        Err(e) => eprintln!("halos-nexus: can't listen on {machines}: {e}"),
     }
     let listener = tokio::net::TcpListener::bind(&listen)
         .await

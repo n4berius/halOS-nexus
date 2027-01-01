@@ -503,6 +503,7 @@ mod tests {
             shown: Default::default(),
             library: crate::library::Library::open(&dir, String::new(), String::new()).unwrap(),
             shares: crate::shares::Shares::open(&dir).unwrap(),
+            mirror: crate::mirror::Mirror::open(&dir, 8741).unwrap(),
         };
         let one: IpAddr = "192.0.2.1".parse().unwrap();
         for _ in 0..500 {
@@ -525,6 +526,7 @@ mod tests {
             shown: Default::default(),
             library: crate::library::Library::open(&dir, String::new(), String::new()).unwrap(),
             shares: crate::shares::Shares::open(&dir).unwrap(),
+            mirror: crate::mirror::Mirror::open(&dir, 8741).unwrap(),
         };
         let mut headers = HeaderMap::new();
         let said = "10.0.0.1, 198.51.100.7".parse().unwrap();

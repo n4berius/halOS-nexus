@@ -142,6 +142,7 @@ export function MachinePage({ id, tab, part }: { id: string; tab: string; part: 
           </div>
           {machines[0].id === m.id && m.online && <p><a href={'#/bring/' + m.id}>Copy its users and API keys into Nexus</a></p>}
         </section>
+        {m.online && <Internet m={m} />}
         {m.online && <SelfTestPart key={m.id} m={m} />}
         <section>
           <h2>Address</h2>
@@ -159,6 +160,29 @@ export function MachinePage({ id, tab, part }: { id: string; tab: string; part: 
         </section>
       </>}
     </>
+  )
+}
+
+/** Whether it gets its downloads from Nexus, for a network without internet. */
+function Internet({ m }: { m: Machine }) {
+  const set = async (on: boolean) => {
+    const text = on
+      ? `Send the downloads of ${m.name} through Nexus? It then gets halOS, engines and engine files only from Nexus. Let’s Encrypt and Folding@home stop there, and models come from the Library.`
+      : `Let ${m.name} download by itself again? It needs internet for that.`
+    if (await ask(text, on ? 'Send through Nexus' : 'Download by itself')) await api('PUT', `/machines/${m.id}/closed`, { on })
+  }
+  return (
+    <section>
+      <h2>Internet</h2>
+      <p class="mut">{m.closed
+        ? 'Its downloads come through Nexus, and it checks them as before. Let’s Encrypt and Folding@home are off. Copy models to it from the Library.'
+        : 'For a network without internet: halOS’s updates, engines and engine files then come through Nexus, and the machine checks them as before. Nexus needs the internet, and the machine must reach Nexus on port 8741.'}</p>
+      {m.closed && !m.status?.closed && <p class="note wa">The machine says it downloads by itself.</p>}
+      <div class="acts start">
+        {m.closed && !m.status?.closed && <Btn run={() => api('PUT', `/machines/${m.id}/closed`, { on: true })}>Tell it again</Btn>}
+        <Btn run={() => set(!m.closed)}>{m.closed ? 'Let it download by itself' : 'Send downloads through Nexus'}</Btn>
+      </div>
+    </section>
   )
 }
 
