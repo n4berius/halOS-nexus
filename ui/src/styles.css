@@ -75,6 +75,7 @@ dialog::backdrop { background: #0007; }
 a.card:hover { border-color: var(--ctl); }
 .top { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
 .top b { overflow-wrap: anywhere; }
+.chips { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .chip { flex: none; font-size: 12px; border-radius: 99px; padding: 1px 9px; background: var(--fr); white-space: nowrap; }
 .chip.ok { background: var(--okb); color: var(--ok); }
 .chip.wa { background: var(--wab); color: var(--wa); }
