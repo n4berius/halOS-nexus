@@ -127,6 +127,12 @@ fn plain(text: &str) -> bool {
 impl Model {
     /// Whether a machine's word about it is safe to act on: its file hashes become file names here,
     /// and the rest parts of addresses.
+    /// Whether files of these sizes can be this model.
+    fn fits(&self, sizes: &[u64]) -> bool {
+        let sum = sizes.iter().fold(0u64, |a, &b| a.saturating_add(b));
+        sum <= (self.gib + 2) << 30
+    }
+
     fn sound(&self) -> bool {
         let hash = |t: &str| t.len() == 64 && t.bytes().all(|b| b.is_ascii_hexdigit());
         let way = |t: &str| {
@@ -301,6 +307,10 @@ async fn take(app: Shared, m: Model, share: Share, job: Arc<Job>) -> Result<()> 
         .iter()
         .map(|p| files.get(&format!("{at}{p}")).copied().unwrap_or(0))
         .collect();
+    ensure!(
+        m.fits(&sizes),
+        "what the share holds is bigger than the model"
+    );
     job.total.store(sizes.iter().sum(), Ordering::Relaxed);
     for (f, size) in m.files.iter().zip(sizes) {
         let to = library.blob(&f.sha256);
@@ -857,5 +867,16 @@ mod tests {
         assert_eq!(url.host_str(), Some("hub.example"));
         assert_eq!(url.path(), "/@other.example/resolve/abc/a%20b%3Fx%23y.gguf");
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_share_cant_make_a_model_bigger_than_it_is() {
+        let m: Model = serde_json::from_value(json!({
+            "engine": "e", "engine_name": "E", "id": "m", "name": "M", "revision": "r", "gib": 3, "files": []
+        }))
+        .unwrap();
+        assert!(m.fits(&[1 << 30, 4 << 30]));
+        assert!(!m.fits(&[1 << 30, 5 << 30]));
+        assert!(!m.fits(&[u64::MAX, 2]));
     }
 }
