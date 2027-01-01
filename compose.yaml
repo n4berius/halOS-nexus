@@ -1,0 +1,15 @@
+services:
+  nexus:
+    build:
+      context: .
+      dockerfile: Containerfile
+    ports:
+      - "8740:8740"
+    volumes:
+      - nexus:/data
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  nexus:
