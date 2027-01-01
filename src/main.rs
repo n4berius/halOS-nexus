@@ -1,0 +1,182 @@
+//! halOS Nexus: one web page and one model address for several halOS machines.
+
+mod auth;
+mod code;
+mod machines;
+mod proxy;
+mod store;
+mod tls;
+
+use std::net::SocketAddr;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use anyhow::{Context, Result};
+use axum::extract::{Request, State};
+use axum::http::{HeaderValue, Method, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{IntoResponse, Response};
+use axum::routing::{any, delete, get, post, put};
+use axum::{Json, Router};
+use serde_json::{Value, json};
+use tower_http::services::ServeDir;
+
+pub struct App {
+    store: store::Store,
+    auth: auth::Auth,
+    machines: machines::Machines,
+    proxy: proxy::Proxy,
+}
+
+pub type Shared = Arc<App>;
+
+/// A refusal, with a sentence for the person.
+pub struct Fail(pub StatusCode, pub String);
+
+pub type Answer<T> = Result<T, Fail>;
+
+impl IntoResponse for Fail {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({ "error": self.1 }))).into_response()
+    }
+}
+
+impl From<anyhow::Error> for Fail {
+    fn from(e: anyhow::Error) -> Fail {
+        eprintln!("halos-nexus: {e:#}");
+        Fail(
+            StatusCode::INTERNAL_SERVER_ERROR,
+            "Something went wrong. Nexus's log says what.".into(),
+        )
+    }
+}
+
+pub fn refuse<T>(status: StatusCode, text: impl Into<String>) -> Answer<T> {
+    Err(Fail(status, text.into()))
+}
+
+/// Only Nexus's own page changes things: another site can't add this header without being asked.
+async fn own_page(req: Request, next: Next) -> Answer<Response> {
+    if req.method() != Method::GET && !req.headers().contains_key("x-halos-nexus") {
+        return refuse(StatusCode::FORBIDDEN, "That isn't from Nexus's own page.");
+    }
+    Ok(next.run(req).await)
+}
+
+async fn guarded(req: Request, next: Next) -> Response {
+    let mut r = next.run(req).await;
+    let h = r.headers_mut();
+    for (name, value) in [
+        (
+            header::CONTENT_SECURITY_POLICY,
+            "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; \
+             frame-ancestors 'none'; base-uri 'none'; form-action 'self'",
+        ),
+        (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (header::REFERRER_POLICY, "no-referrer"),
+        (header::X_FRAME_OPTIONS, "DENY"),
+    ] {
+        h.insert(name, HeaderValue::from_static(value));
+    }
+    r
+}
+
+async fn overview(State(app): State<Shared>, _: auth::Admin) -> Json<Value> {
+    let (machines, today) = app.store.read(|s| (s.machines.clone(), s.today));
+    let online: Vec<_> = machines
+        .iter()
+        .filter_map(|m| app.machines.online(&m.id))
+        .collect();
+    let today = if today.0 == store::now() / 86400 {
+        today.1
+    } else {
+        0
+    };
+    Json(json!({
+        "machines": machines.len(),
+        "online": online.len(),
+        "tokens_per_s": online.iter().filter_map(|s| s.tokens_per_s).sum::<f64>(),
+        "watts": online.iter().filter_map(|s| s.watts).sum::<f64>(),
+        "requests_today": today,
+    }))
+}
+
+fn routes(app: Shared, pages: PathBuf) -> Router {
+    let api = Router::new()
+        .route("/session", get(auth::session))
+        .route("/setup", post(auth::setup))
+        .route("/login", post(auth::login))
+        .route("/logout", post(auth::logout))
+        .route("/password", post(auth::password))
+        .route("/users", get(auth::users).post(auth::add_user))
+        .route("/users/{name}", delete(auth::remove_user))
+        .route("/keys", get(auth::keys).post(auth::add_key))
+        .route("/keys/{id}", delete(auth::remove_key))
+        .route("/overview", get(overview))
+        .route("/machines", get(machines::list).post(machines::add))
+        .route(
+            "/machines/{id}",
+            put(machines::change).delete(machines::remove),
+        )
+        .route("/machines/{id}/do/{*path}", any(machines::command))
+        .fallback(async || StatusCode::NOT_FOUND)
+        .layer(middleware::from_fn(own_page));
+    let mut all = Router::new()
+        .nest("/api", api)
+        .route("/v1/models", get(proxy::models));
+    for path in [
+        "/v1/chat/completions",
+        "/v1/completions",
+        "/v1/messages",
+        "/v1/messages/count_tokens",
+        "/v1/responses",
+        "/v1/embeddings",
+        "/v1/rerank",
+    ] {
+        all = all.route(path, post(proxy::pass));
+    }
+    all.route("/v1/{*path}", any(async || StatusCode::NOT_FOUND))
+        .fallback_service(ServeDir::new(pages))
+        .layer(middleware::from_fn(guarded))
+        .with_state(app)
+}
+
+fn setting(name: &str, otherwise: &str) -> String {
+    std::env::var(name).unwrap_or_else(|_| otherwise.into())
+}
+
+#[tokio::main]
+async fn main() -> Result<()> {
+    let listen = setting("HALOS_NEXUS_LISTEN", "0.0.0.0:8740");
+    let data = PathBuf::from(setting("HALOS_NEXUS_DATA", "/data"));
+    let pages = PathBuf::from(setting("HALOS_NEXUS_PAGES", "ui/dist"));
+    let app = Arc::new(App {
+        store: store::Store::open(data)?,
+        auth: auth::Auth::default(),
+        machines: machines::Machines::default(),
+        proxy: proxy::Proxy::default(),
+    });
+    tokio::spawn(machines::watch(app.clone()));
+    let listener = tokio::net::TcpListener::bind(&listen)
+        .await
+        .with_context(|| format!("can't listen on {listen}"))?;
+    println!("halOS Nexus is at http://{listen}");
+    let serving = axum::serve(
+        listener,
+        routes(app.clone(), pages).into_make_service_with_connect_info::<SocketAddr>(),
+    );
+    let stop = async {
+        use tokio::signal::unix::{SignalKind, signal};
+        let mut term = signal(SignalKind::terminate()).ok();
+        tokio::select! {
+            _ = tokio::signal::ctrl_c() => {}
+            _ = async { match &mut term { Some(t) => { t.recv().await; } None => std::future::pending().await } } => {}
+        }
+    };
+    // Answers that stream are cut when the container is stopped.
+    tokio::select! {
+        done = serving => done?,
+        _ = stop => {}
+    }
+    app.store.save()
+}

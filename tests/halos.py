@@ -1,0 +1,163 @@
+#!/usr/bin/env python3
+"""Nexus against a real halOS on stand-ins: connects it, uses its model through Nexus, and lets it
+go. Then looks at every page at the width of a phone, if Playwright is there.
+
+  HALOS=/path/to/halOS tests/halos.py
+
+HALOS is a checkout of halOS with its web page built (cd ui && npm run build). Nexus has to be built
+too: cargo build, and cd ui && npm run build. It stops at the first failure.
+"""
+import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+import urllib.request
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+ROOT = os.path.dirname(HERE)
+HALOS = os.path.realpath(os.environ.get("HALOS", os.path.join(ROOT, "..", "halOS")))
+sys.path.insert(0, os.path.join(HALOS, "dev"))
+sys.dont_write_bytecode = True
+
+from api_test import PASSWORD, Client, Failed, Run, check, free_port, step, wait  # noqa: E402
+
+
+class Nexus(Client):
+    def __init__(self, base):
+        super().__init__(base)
+        self.own = {"X-Halos-Nexus": "1"}
+
+
+def ask(c, path, model, key, **more):
+    body = {"model": model, "messages": [{"role": "user", "content": "Say something."}], "max_tokens": 20, **more}
+    r = c.raw("POST", path, body, {"Authorization": "Bearer " + key})
+    return r.status, r.headers, r.read().decode()
+
+
+def main():
+    tmp = tempfile.mkdtemp(prefix="nexus.")
+    runs, server = [], None
+    try:
+        link, port = free_port(), free_port()
+        step("Start halOS and Nexus")
+        machine = Run(HALOS_DEV_DIR=os.path.join(tmp, "halos"), HALOS_LISTEN_LINK=f"127.0.0.1:{link}")
+        runs.append(machine)
+        binary = os.environ.get("NEXUS_BIN", os.path.join(ROOT, "target", "debug", "halos-nexus"))
+        env = {**os.environ, "HALOS_NEXUS_LISTEN": f"127.0.0.1:{port}", "HALOS_NEXUS_DATA": os.path.join(tmp, "nexus"), "HALOS_NEXUS_PAGES": os.path.join(ROOT, "ui", "dist")}
+        server = subprocess.Popen([binary], env=env)
+        machine.start()
+        box = Client(machine.base)
+        box.api("POST", "/setup", {"password": PASSWORD})
+        nexus = Nexus(f"http://127.0.0.1:{port}")
+        wait("Nexus", lambda: up(nexus), 30)
+
+        step("The first visitor makes the admin, and nobody after")
+        check(nexus.api("GET", "/session")["setup"], "Nexus has an admin already")
+        nexus.api("POST", "/setup", {"name": "sam", "password": "short"}, expect=400)
+        nexus.api("POST", "/setup", {"name": "sam", "password": PASSWORD})
+        Nexus(nexus.base).api("POST", "/setup", {"name": "eve", "password": PASSWORD}, expect=409)
+        Nexus(nexus.base).api("GET", "/machines", expect=401)
+
+        step("Another site's page can't change anything")
+        other = Nexus(nexus.base)
+        other.open, other.own = nexus.open, {}
+        r = other.raw("POST", "/api/keys", {"name": "x"})
+        check(r.status == 403, f"without the header: {r.status}")
+
+        step("Connect the machine")
+        address = f"127.0.0.1:{link}"
+        code = box.api("POST", "/pool/join")["code"]
+        wrong = f"{(int(code) + 1) % 1000000:06}"
+        nexus.api("POST", "/machines", {"address": address, "code": wrong}, expect=400)
+        code = box.api("POST", "/pool/join")["code"]
+        shown = nexus.api("POST", "/machines", {"address": address, "code": code})
+        check(len(shown) == 1 and shown[0]["online"] and shown[0]["status"]["shared"], f"{shown}")
+        check(box.api("GET", "/pool")["nexus"], "the machine doesn't say it is connected")
+        id_ = shown[0]["id"]
+
+        step("Start a model on it from Nexus")
+        on = lambda path: f"/machines/{id_}/do/{path}"
+        nexus.api("GET", on("ssh"), expect=404)
+        models = box.api("GET", "/models")["recommended"]
+        pick = min((m for m in models if m["engine"] == "halogen" and m["format"] == "native" and m["estimate"]["verdict"] != "too_big"), key=lambda m: m["download"])
+        box.api("POST", "/models/download", {"catalog": pick["id"]})
+        wait("the download", lambda: any(m["id"] == pick["id"] for m in nexus.api("GET", on("models"))["installed"]), 180)
+        nexus.api("POST", on(f"engines/{pick['engine']}/use"), {"model": pick["id"]})
+        m = wait("the model", lambda: (x := nexus.api("GET", "/machines")[0])["status"]["state"] == "running" and x["status"]["model_name"] and x, 90)
+        name = m["status"]["model_name"]
+
+        step("Apps use it through Nexus's address, with a key of Nexus")
+        key = nexus.api("POST", "/keys", {"name": "app"})["secret"]
+        listed = json.loads(nexus.raw("GET", "/v1/models", headers={"Authorization": "Bearer " + key}).read())
+        check([x["id"] for x in listed["data"]] == [name], f"{listed}")
+        status, headers, text = ask(nexus, "/v1/chat/completions", name, key)
+        check(status == 200 and json.loads(text)["choices"][0]["message"], f"{status} {text}")
+        status, headers, text = ask(nexus, "/v1/chat/completions", name, key, stream=True)
+        check(status == 200 and headers["content-type"] == "text/event-stream" and "data:" in text, f"{status} {headers} {text[:300]}")
+        status, _, text = ask(nexus, "/v1/chat/completions", "no-such-model", key)
+        check(status == 404 and name in text, f"{status} {text}")
+        check(ask(nexus, "/v1/chat/completions", name, "nex_wrong")[0] == 401, "a wrong key got through")
+        check(nexus.api("GET", "/overview")["requests_today"] >= 2, "requests aren't counted")
+
+        step("The machine still serves its own apps")
+        own = box.api("POST", "/keys", {"name": "app", "kind": "user"})["secret"]
+        status, _, text = ask(box, "/v1/chat/completions", name, own)
+        check(status == 200, f"{status} {text}")
+
+        step("A user sees only their own keys, and no machines")
+        nexus.api("POST", "/users", {"name": "kim", "password": PASSWORD, "role": "user"})
+        kim = Nexus(nexus.base)
+        kim.api("POST", "/login", {"name": "kim", "password": "not this one"}, expect=403)
+        kim.api("POST", "/login", {"name": "kim", "password": PASSWORD})
+        check(kim.api("GET", "/keys") == [], "Kim sees another's keys")
+        for method, path in (("GET", "/machines"), ("GET", "/users"), ("GET", "/overview"), ("GET", on("models"))):
+            kim.api(method, path, expect=403)
+        theirs = kim.api("POST", "/keys", {"name": "kim's"})["secret"]
+        one = nexus.api("GET", "/keys")[0]["id"]
+        kim.api("DELETE", f"/keys/{one}")
+        check(ask(nexus, "/v1/chat/completions", name, key)[0] == 200, "Kim deleted another's key")
+        nexus.api("DELETE", "/users/kim")
+        check(ask(nexus, "/v1/chat/completions", name, theirs)[0] == 401, "a removed user's key still works")
+        kim.api("GET", "/keys", expect=401)
+
+        step("What is kept is only for Nexus, and holds no key or password")
+        kept = os.path.join(tmp, "nexus", "nexus.json")
+        check(os.stat(kept).st_mode & 0o777 == 0o600, oct(os.stat(kept).st_mode))
+        with open(kept) as f:
+            text = f.read()
+        check(key not in text and PASSWORD not in text, "a secret was written down")
+
+        if shutil.which("node") and os.environ.get("NODE_PATH"):
+            step("Every page fits a phone")
+            subprocess.run(["node", os.path.join(HERE, "pages.cjs")], env={**os.environ, "NEXUS": nexus.base, "PASSWORD": PASSWORD, "MACHINE": id_}, check=True)
+
+        step("Remove it: the machine is on its own again")
+        gone = nexus.api("DELETE", f"/machines/{id_}")
+        check(gone["told"], f"{gone}")
+        check(box.api("GET", "/pool")["nexus"] is None, "the machine still says it is connected")
+        check(ask(nexus, "/v1/chat/completions", name, key)[0] == 404, "Nexus still sends to it")
+        print("passed")
+    except Failed as e:
+        for r in runs:
+            print("---", *r.lines[-20:], sep="")
+        raise SystemExit(f"FAILED: {e}")
+    finally:
+        if server:
+            server.terminate()
+            server.wait(10)
+        for r in runs:
+            r.stop()
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def up(c):
+    try:
+        return c.raw("GET", "/api/session").status == 200
+    except urllib.error.URLError:
+        return False
+
+
+if __name__ == "__main__":
+    main()
