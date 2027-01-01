@@ -4,7 +4,15 @@ import { useEffect, useRef, useState } from 'preact/hooks'
 import { api, type CatalogModel, type InstalledModel, type Job, type Machine, type Models, type Update, type Updates } from './api'
 import { ask, Btn, Loading, tell, useGet } from './ui'
 
-const on = (m: Machine, path: string) => `/machines/${m.id}/do/${path}`
+/**
+ * The address of a request to one machine. Engine, model and job names in it come from that machine,
+ * and one with "../" in it would send the request to another machine, so only plain names pass.
+ */
+function on(m: Machine, path: string) {
+  const [way] = path.split('?')
+  if (!way.split('/').every((p) => /^[A-Za-z0-9._-]+$/.test(p) && p !== '.' && p !== '..')) throw new Error('That machine sent a name Nexus can’t use.')
+  return `/machines/${m.id}/do/${path}`
+}
 const gb = (bytes: number) => bytes < 1e8 ? Math.ceil(bytes / 1e6) + ' MB' : (bytes / 1e9).toFixed(1) + ' GB'
 
 function Modal(p: { title: string; close: () => void; children: ComponentChildren }) {

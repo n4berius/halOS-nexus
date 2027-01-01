@@ -222,9 +222,12 @@ fn too_many(app: &App, from: IpAddr) -> bool {
     }
     let one = w.1.entry(from).or_default();
     *one += 1;
-    let one = *one;
+    // Beyond its own limit a device doesn't count for all: else one could lock everybody out.
+    if *one > TRIES.0 {
+        return true;
+    }
     w.2 += 1;
-    one > TRIES.0 || w.2 > TRIES.1
+    w.2 > TRIES.1
 }
 
 fn took_back(app: &App, from: IpAddr) {
@@ -433,4 +436,28 @@ pub fn key_of(app: &Arc<App>, headers: &HeaderMap) -> Option<String> {
             })
             .map(|k| k.id.clone())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn one_device_can_not_lock_everybody_out() {
+        let dir = std::env::temp_dir().join(format!("nexus-tries-{}", std::process::id()));
+        let app = App {
+            store: crate::store::Store::open(dir.clone()).unwrap(),
+            auth: Auth::default(),
+            machines: Default::default(),
+            proxy: Default::default(),
+            shown: Default::default(),
+        };
+        let one: IpAddr = "192.0.2.1".parse().unwrap();
+        for _ in 0..500 {
+            too_many(&app, one);
+        }
+        assert!(too_many(&app, one));
+        assert!(!too_many(&app, "192.0.2.2".parse().unwrap()));
+        let _ = std::fs::remove_dir_all(dir);
+    }
 }

@@ -291,7 +291,13 @@ async fn pair(app: &App, address: &str, typed: &str, told: &str) -> Answer<Machi
         }
         Ok(v)
     };
-    let wrong = || Fail(StatusCode::BAD_REQUEST, "That code isn't right.".into());
+    let wrong = || {
+        Fail(
+            StatusCode::BAD_REQUEST,
+            "That code isn't right. Or the machine's halOS is older than Nexus needs: update it."
+                .into(),
+        )
+    };
     let (state, message) = code::lead(typed);
     let v = post(
         "/pair/start",
@@ -307,7 +313,7 @@ async fn pair(app: &App, address: &str, typed: &str, told: &str) -> Answer<Machi
     let mine = me.fingerprint();
     let v = post(
         "/pair/finish",
-        json!({ "proof": code::proof(&key, "lead", &mine, &theirs) }),
+        json!({ "proof": code::proof(&key, "nexus", &mine, &theirs) }),
     )
     .await?;
     let expected = code::proof(&key, "worker", &mine, &theirs);

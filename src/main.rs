@@ -27,6 +27,7 @@ pub struct App {
     auth: auth::Auth,
     machines: machines::Machines,
     proxy: proxy::Proxy,
+    shown: bring::Shown,
 }
 
 pub type Shared = Arc<App>;
@@ -157,6 +158,7 @@ async fn main() -> Result<()> {
         auth: auth::Auth::default(),
         machines: machines::Machines::default(),
         proxy: proxy::Proxy::default(),
+        shown: bring::Shown::default(),
     });
     tokio::spawn(machines::watch(app.clone()));
     let listener = tokio::net::TcpListener::bind(&listen)

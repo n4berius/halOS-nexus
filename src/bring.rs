@@ -3,6 +3,7 @@
 //! on the machine changes.
 
 use std::collections::HashSet;
+use std::sync::Mutex;
 use std::time::Duration;
 
 use axum::Json;
@@ -12,8 +13,13 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use crate::auth::{Admin, MOST_KEYS, MOST_USERS, Someone};
-use crate::store::{Key, Role, User, now, random_hex};
+use crate::store::{Key, Role, User, lock, now, random_hex};
 use crate::{Answer, App, Fail, Shared, machines, refuse};
+
+/// The list that was last shown, by the name it was given. What is copied is read from here: a
+/// machine asked a second time could answer with something else than the admin ticked.
+#[derive(Default)]
+pub struct Shown(Mutex<Option<(String, String, Theirs)>>);
 
 #[derive(Deserialize)]
 struct Theirs {
@@ -25,7 +31,10 @@ struct Theirs {
 struct TheirUser {
     name: String,
     admin: bool,
+    // Left out for one who needs a second step to sign in.
+    #[serde(default)]
     salt: String,
+    #[serde(default)]
     hash: String,
     second_step: bool,
     limited: bool,
@@ -95,11 +104,11 @@ fn short(text: &str) -> String {
 
 /// Why this user can't come, if they can't.
 fn not_the_user(u: &TheirUser) -> Option<&'static str> {
-    if !good_name(&u.name) || !hex_of(&u.salt, 128) || !hex_of(&u.hash, 128) {
-        return Some("Nexus can't read this account.");
+    if u.second_step {
+        return Some("Signs in with a code or a passkey, which Nexus doesn't have yet.");
     }
-    u.second_step
-        .then_some("Signs in with a code or a passkey, which Nexus doesn't have yet.")
+    (!good_name(&u.name) || !hex_of(&u.salt, 128) || !hex_of(&u.hash, 128))
+        .then_some("Nexus can't read this account.")
 }
 
 fn not_the_key(k: &TheirKey) -> Option<&'static str> {
@@ -156,11 +165,14 @@ pub async fn look(
             })
         })
         .collect();
-    Ok(Json(json!({ "users": users, "keys": keys })))
+    let list = random_hex(8)?;
+    *lock(&app.shown.0) = Some((list.clone(), id, theirs));
+    Ok(Json(json!({ "list": list, "users": users, "keys": keys })))
 }
 
 #[derive(Deserialize)]
 pub struct Chosen {
+    list: String,
     users: Vec<String>,
     keys: Vec<String>,
 }
@@ -172,7 +184,13 @@ pub async fn take(
     Path(id): Path<String>,
     Json(b): Json<Chosen>,
 ) -> Answer<Json<Value>> {
-    let theirs = fetch(&app, &id).await?;
+    let shown = lock(&app.shown.0).take_if(|(list, of, _)| *list == b.list && *of == id);
+    let Some((_, _, theirs)) = shown else {
+        return refuse(
+            StatusCode::CONFLICT,
+            "This list is out of date. Open the page again.",
+        );
+    };
     let ids = (0..theirs.keys.len())
         .map(|_| random_hex(8))
         .collect::<anyhow::Result<Vec<_>>>()?;

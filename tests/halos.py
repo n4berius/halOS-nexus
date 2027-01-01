@@ -74,10 +74,10 @@ def main():
 
         step("Connect the machine")
         address = f"127.0.0.1:{link}"
-        code = box.api("POST", "/pool/join")["code"]
+        code = box.api("POST", "/pool/join?for=nexus")["code"]
         wrong = f"{(int(code) + 1) % 1000000:06}"
         nexus.api("POST", "/machines", {"address": address, "code": wrong}, expect=400)
-        code = box.api("POST", "/pool/join")["code"]
+        code = box.api("POST", "/pool/join?for=nexus")["code"]
         shown = nexus.api("POST", "/machines", {"address": address, "code": code})
         check(len(shown) == 1 and shown[0]["online"] and shown[0]["status"]["shared"], f"{shown}")
         check(box.api("GET", "/pool")["nexus"], "the machine doesn't say it is connected")
@@ -88,7 +88,9 @@ def main():
         found = nexus.api("GET", bring)
         check([u["name"] for u in found["users"]] == ["lee"] and found["users"][0]["pick"], f"{found}")
         check(all("hash" not in x and "salt" not in x for x in found["users"] + found["keys"]), "the page gets hashes")
-        taken = nexus.api("POST", bring, {"users": ["lee"], "keys": [k["id"] for k in found["keys"]]})
+        chosen = {"list": found["list"], "users": ["lee"], "keys": [k["id"] for k in found["keys"]]}
+        nexus.api("POST", bring, chosen | {"list": "another"}, expect=409)
+        taken = nexus.api("POST", bring, chosen)
         check(taken == {"users": 1, "keys": 2}, f"{taken}")
         Nexus(nexus.base).api("POST", "/login", {"name": "lee", "password": PASSWORD})
 

@@ -87,7 +87,7 @@ export function AddPage() {
     <>
       <div class="head"><h1>Add a machine</h1></div>
       <section>
-        <p>On the halOS machine, open <b>Settings</b>, <b>Other machines</b>, and choose <b>Join another halOS</b>. It shows its address and a code.</p>
+        <p>On the halOS machine, open <b>Settings</b>, <b>Other machines</b>, and choose <b>Connect to halOS Nexus</b>. It shows its address and a code.</p>
         <div class="note wa">
           <p><b>Before you connect it.</b> From then on the machine is managed here:</p>
           <ul>

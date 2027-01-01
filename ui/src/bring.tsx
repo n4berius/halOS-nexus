@@ -5,7 +5,7 @@ import { Btn, Loading, tell, useGet } from './ui'
 
 interface Person { name: string; admin: boolean; limited: boolean; here: boolean; no: string | null; pick: boolean }
 interface Key { id: string; name: string; owner: string; mine: boolean; limited: boolean; no: string | null; pick: boolean }
-interface Found { users: Person[]; keys: Key[] }
+interface Found { list: string; users: Person[]; keys: Key[] }
 
 function Row(p: { on: boolean; set: (on: boolean) => void; off: boolean; name: string; notes: (string | false)[] }) {
   return (
@@ -59,7 +59,7 @@ export function BringPage({ id }: { id: string }) {
       <div class="acts">
         <a class="b" href="#/">Not now</a>
         <Btn kind="p" run={async () => {
-          const done = await api<{ users: number; keys: number }>('POST', `/machines/${id}/bring`, { users: [...users], keys: chosen })
+          const done = await api<{ users: number; keys: number }>('POST', `/machines/${id}/bring`, { list: data.list, users: [...users], keys: chosen })
           tell(`Copied: ${done.users} ${done.users === 1 ? 'user' : 'users'} and ${done.keys} ${done.keys === 1 ? 'key' : 'keys'}.`)
           location.hash = '#/'
         }}>Copy into Nexus</Btn>
