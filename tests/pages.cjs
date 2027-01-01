@@ -42,7 +42,7 @@ const { NEXUS, PASSWORD, MACHINE, SHOTS, ONLY } = process.env
       await look(name)
       // What only opens on a press.
       if (name === 'library') {
-        await page.getByRole('button', { name: 'Add an SMB share' }).click()
+        await page.getByRole('button', { name: 'Add a share' }).click()
         await page.getByRole('dialog').waitFor()
         await look('add-share')
         await page.getByRole('button', { name: 'Cancel', exact: true }).click()

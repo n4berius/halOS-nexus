@@ -5,6 +5,7 @@ mod bring;
 mod code;
 mod library;
 mod machines;
+mod nfs;
 mod proxy;
 mod shares;
 mod store;

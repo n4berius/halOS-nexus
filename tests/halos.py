@@ -76,9 +76,49 @@ def smb_server(folder, port):
     return subprocess.Popen([*root, "smbd", "-F", "--no-process-group", "-s", conf], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True), me
 
 
+def whole(nexus, id_):
+    x = next(m for m in nexus.api("GET", "/library")["models"] if m["id"] == id_)
+    check(not x["download"] or not x["download"]["error"], f"taking it failed: {x}")
+    return x["whole"]
+
+
+def fetch_model(nexus, tmp, which):
+    """Downloads a model into the library to learn its files, which the share is then given."""
+    nexus.api("POST", "/library", which)
+    wait("the download", lambda: whole(nexus, which["id"]), 180)
+    with open(os.path.join(tmp, "nexus", "library", "models.json")) as f:
+        return next(m for m in json.load(f) if m["id"] == which["id"])["files"]
+
+
+def nfs_answers(what):
+    r = subprocess.run(["rpcinfo", "-p", "127.0.0.1"], capture_output=True, text=True)
+    return r.returncode == 0 and what in r.stdout
+
+
+def nfs_server(folder):
+    """NFS-Ganesha, sharing `folder`/share, and rpcbind if none runs. As the administrator. Returns
+    what it started, to be stopped again."""
+    os.makedirs(os.path.join(folder, "share"), exist_ok=True)
+    conf = os.path.join(folder, "ganesha.conf")
+    with open(conf, "w") as f:
+        f.write(f"""NFS_CORE_PARAM {{ Protocols = 3; Enable_NLM = false; Enable_RQUOTA = false; }}
+EXPORT {{ Export_Id = 1; Path = {folder}/share; Pseudo = /share; Access_Type = RO; Squash = All_Squash;
+  Protocols = 3; Transports = TCP; SecType = sys; FSAL {{ Name = VFS; }} }}
+""")
+    root = [] if os.getuid() == 0 else ["sudo", "-n"]
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "stdin": subprocess.DEVNULL, "start_new_session": True}
+    started = []
+    if not nfs_answers("portmapper"):
+        started.append(subprocess.Popen([*root, "rpcbind", "-f"], **quiet))
+        wait("rpcbind", lambda: nfs_answers("portmapper"), 30)
+    started.append(subprocess.Popen([*root, "ganesha.nfsd", "-F", "-f", conf, "-L", os.path.join(folder, "log"), "-p", os.path.join(folder, "pid")], **quiet))
+    wait("the NFS server", lambda: nfs_answers("mountd"), 30)
+    return started
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="nexus.")
-    runs, server, smb = [], None, None
+    runs, server, smb, nfs = [], None, None, []
     try:
         link, port = free_port(), free_port()
         step("Start halOS and Nexus")
@@ -218,16 +258,8 @@ def main():
             new = min((m for m in offered if m["engine"] == "halogen" and m["id"] not in here), key=lambda m: m["gib"])
             # Its own files, fetched once to learn them, then kept only on the share.
             which = {"engine": new["engine"], "id": new["id"]}
-            taken = lambda: next(m for m in nexus.api("GET", "/library")["models"] if m["id"] == new["id"])
-            def whole():
-                x = taken()
-                check(not x["download"] or not x["download"]["error"], f"taking it failed: {x}")
-                return x["whole"]
-            nexus.api("POST", "/library", which)
-            wait("the download", whole, 180)
+            files = fetch_model(nexus, tmp, which)
             library = os.path.join(tmp, "nexus", "library")
-            with open(os.path.join(library, "models.json")) as f:
-                files = next(m for m in json.load(f) if m["id"] == new["id"])["files"]
             for f in files:
                 to = os.path.join(tmp, "smb", "share", "kept here", new["id"], f["path"])
                 os.makedirs(os.path.dirname(to), exist_ok=True)
@@ -254,12 +286,36 @@ def main():
             found = next(m for m in nexus.api("GET", "/library")["offered"] if m["id"] == new["id"])
             check([s["id"] for s in found["shares"]] == [shares[0]["id"]], f"it isn't found on the share: {found}")
             nexus.api("POST", "/library", which | {"share": shares[0]["id"]})
-            wait("the model from the share", whole, 120)
+            wait("the model from the share", lambda: whole(nexus, new["id"]), 120)
             if shutil.which("node") and not subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode:
                 shots = os.environ.get("SHOTS")
                 subprocess.run(["node", os.path.join(HERE, "pages.cjs")], env={**os.environ, "NEXUS": nexus.base, "PASSWORD": PASSWORD, "MACHINE": id_, "ONLY": "library", **({"SHOTS": os.path.join(shots, "share")} if shots else {})}, check=True)
             nexus.api("DELETE", f"/shares/{shares[0]['id']}")
             check(not nexus.api("GET", "/library")["shares"], "the share stayed")
+
+        if shutil.which("ganesha.nfsd") and shutil.which("rpcbind"):
+            step("A model on an NFS share is taken into the library")
+            nfs = nfs_server(os.path.join(tmp, "nfs"))
+            here = {m["id"] for m in nexus.api("GET", on("models"))["installed"]}
+            offered = nexus.api("GET", "/library")["offered"]
+            new = min((m for m in offered if m["engine"] == "halogen" and m["id"] not in here), key=lambda m: m["gib"])
+            which = {"engine": new["engine"], "id": new["id"]}
+            files = fetch_model(nexus, tmp, which)
+            for f in files:
+                to = os.path.join(tmp, "nfs", "share", "kept here", new["id"], f["path"])
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                shutil.copyfile(os.path.join(tmp, "nexus", "library", "blobs", f["sha256"]), to)
+            nexus.api("DELETE", f"/library/{new['engine']}/{new['id']}")
+            folder = os.path.join(tmp, "nfs", "share")
+            nexus.api("POST", "/shares", {"kind": "nfs", "server": "127.0.0.1", "folder": "/not/shared"}, expect=400)
+            nexus.api("POST", "/shares", {"kind": "nfs", "server": "127.0.0.1", "folder": folder})
+            share = nexus.api("GET", "/library")["shares"][0]
+            check(share["kind"] == "nfs" and not share["error"], f"{share}")
+            found = next(m for m in nexus.api("GET", "/library")["offered"] if m["id"] == new["id"])
+            check([s["id"] for s in found["shares"]] == [share["id"]], f"it isn't found on the share: {found}")
+            nexus.api("POST", "/library", which | {"share": share["id"]})
+            wait("the model from the share", lambda: whole(nexus, new["id"]), 120)
+            nexus.api("DELETE", f"/shares/{share['id']}")
 
         step("Apps use it through Nexus's address, with a key of Nexus")
         key = nexus.api("POST", "/keys", {"name": "app"})["secret"]
@@ -321,9 +377,10 @@ def main():
             print("---", *r.lines[-20:], sep="")
         raise SystemExit(f"FAILED: {e}")
     finally:
-        if smb:
-            smb.terminate()
-            smb.wait(10)
+        for s in [smb, *reversed(nfs)]:
+            if s:
+                s.terminate()
+                s.wait(10)
         if server:
             server.terminate()
             server.wait(10)

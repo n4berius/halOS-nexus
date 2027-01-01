@@ -1,6 +1,7 @@
-//! Folders on other machines that hold models, over SMB. Nexus reads them with Samba's own
-//! `smbclient`, so its container needs no rights to mount anything. Machines never see them: a
-//! model is taken into the library first, where it must hash to what the machine's list says.
+//! Folders on other machines that hold models, over SMB or NFS. Nothing is mounted, so the
+//! container needs no rights: SMB is read with Samba's own `smbclient`, NFS by `nfs.rs`. Machines
+//! never see them: a model is taken into the library first, where it must hash to what the
+//! machine's list says.
 
 use std::collections::HashMap;
 use std::fs;
@@ -18,9 +19,10 @@ use axum::http::StatusCode;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
-use tokio::process::{Child, Command};
+use tokio::process::{Child, ChildStdout, Command};
 
 use crate::auth::Admin;
+use crate::nfs;
 use crate::store::{hex, lock};
 use crate::{Answer, Shared, refuse};
 
@@ -28,12 +30,24 @@ const MOST: usize = 16;
 /// The longest list of files that is read.
 const LARGEST_LIST: u64 = 8 << 20;
 const LOOK_FOR: Duration = Duration::from_secs(60);
+const PIECE: usize = 1 << 20;
+
+#[derive(Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Kind {
+    #[default]
+    Smb,
+    Nfs,
+}
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Share {
     pub id: String,
+    #[serde(default)]
+    kind: Kind,
     server: String,
-    /// The share's name, and a folder in it if wanted.
+    /// SMB: the share's name, and a folder in it if wanted. NFS: the folder as the server
+    /// shares it, without the first `/`.
     folder: String,
     /// Nobody: as a guest.
     #[serde(default)]
@@ -44,7 +58,10 @@ pub struct Share {
 
 impl Share {
     pub fn name(&self) -> String {
-        format!("{}/{}", self.server, self.folder)
+        match self.kind {
+            Kind::Smb => format!("{}/{}", self.server, self.folder),
+            Kind::Nfs => format!("{}:/{}", self.server, self.folder),
+        }
     }
 }
 
@@ -180,6 +197,11 @@ impl Shares {
     }
 
     async fn list(&self, share: &Share) -> Result<Files> {
+        if share.kind == Kind::Nfs {
+            let mut folder =
+                nfs::Folder::open(&share.server, &format!("/{}", share.folder)).await?;
+            return Ok(Arc::new(folder.list().await?));
+        }
         let mut child = self
             .client(share, "recurse ON; ls")?
             .spawn()
@@ -201,7 +223,11 @@ impl Shares {
     }
 
     /// One file of the share, to be read from its start.
-    pub fn read(&self, share: &Share, path: &str) -> Result<(Child, tokio::process::ChildStdout)> {
+    pub async fn read(&self, share: &Share, path: &str) -> Result<Reader> {
+        if share.kind == Kind::Nfs {
+            let folder = nfs::Folder::open(&share.server, &format!("/{}", share.folder)).await?;
+            return Ok(Reader::Nfs(Box::new(folder.file(path).await?)));
+        }
         ensure!(
             path.split('/').all(|p| p != ".." && orderable(p)),
             "that name can't be read"
@@ -209,7 +235,33 @@ impl Shares {
         let order = format!("get \"{}\" -", path.replace('/', "\\"));
         let mut child = self.client(share, &order)?.spawn()?;
         let out = child.stdout.take().context("no output")?;
-        Ok((child, out))
+        Ok(Reader::Smb(Box::new(child), out, vec![0; PIECE]))
+    }
+}
+
+/// A file of a share being read.
+pub enum Reader {
+    Smb(Box<Child>, ChildStdout, Vec<u8>),
+    Nfs(Box<nfs::File>),
+}
+
+impl Reader {
+    /// The next piece, empty at the end.
+    pub async fn next(&mut self) -> Result<Vec<u8>> {
+        match self {
+            Reader::Smb(_, out, buf) => {
+                let n = out.read(buf).await?;
+                Ok(buf[..n].to_vec())
+            }
+            Reader::Nfs(file) => file.next().await,
+        }
+    }
+
+    pub async fn close(self) {
+        if let Reader::Smb(mut child, ..) = self {
+            let _ = child.start_kill();
+            let _ = child.wait().await;
+        }
     }
 }
 
@@ -312,6 +364,7 @@ pub fn shown(shares: &Shares) -> Value {
             let seen = shares.files(&s.id);
             json!({
                 "id": s.id,
+                "kind": s.kind,
                 "name": s.name(),
                 "user": s.user,
                 "looked": seen.is_some(),
@@ -323,6 +376,8 @@ pub fn shown(shares: &Shares) -> Value {
 
 #[derive(Deserialize)]
 pub struct New {
+    #[serde(default)]
+    kind: Kind,
     server: String,
     folder: String,
     #[serde(default)]
@@ -340,11 +395,17 @@ pub async fn add(State(app): State<Shared>, _: Admin, Json(n): Json<New>) -> Ans
         .trim_matches('/')
         .to_owned();
     let bad = |text: &str| refuse(StatusCode::BAD_REQUEST, text);
+    if n.kind == Kind::Nfs && server.contains(':') {
+        return bad("Write only the server's name or address, such as nas.local.");
+    }
     if !server_ok(&server) {
         return bad("Write the server as a name or address, such as nas.local.");
     }
     if !folder_ok(&folder) {
-        return bad("Write the share's name, and a folder in it if you like: models/llm.");
+        return bad(match n.kind {
+            Kind::Smb => "Write the share's name, and a folder in it if you like: models/llm.",
+            Kind::Nfs => "Write the folder as the server shares it, such as /volume1/models.",
+        });
     }
     let line = |t: &str| t.len() <= 300 && !t.chars().any(char::is_control);
     if !line(&n.user) || !line(&n.password) {
@@ -354,10 +415,20 @@ pub async fn add(State(app): State<Shared>, _: Admin, Json(n): Json<New>) -> Ans
     getrandom::fill(&mut id).map_err(|e| anyhow::anyhow!("{e}"))?;
     let share = Share {
         id: hex(&id),
+        kind: n.kind,
         server,
         folder,
-        user: n.user.trim().to_owned(),
-        password: n.password,
+        // NFS has no names or passwords here: the server says which computers may read.
+        user: if n.kind == Kind::Smb {
+            n.user.trim().to_owned()
+        } else {
+            String::new()
+        },
+        password: if n.kind == Kind::Smb {
+            n.password
+        } else {
+            String::new()
+        },
     };
     if app.shares.all().len() >= MOST {
         return bad("That is the most shares Nexus keeps.");
