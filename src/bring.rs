@@ -12,7 +12,7 @@ use axum::http::StatusCode;
 use serde::Deserialize;
 use serde_json::{Value, json};
 
-use crate::auth::{Admin, MOST_KEYS, MOST_USERS, Someone};
+use crate::auth::{Admin, MOST_KEYS, MOST_USERS, Someone, only_dots};
 use crate::store::{Key, Role, User, lock, now, random_hex};
 use crate::{Answer, App, Fail, Shared, machines, refuse};
 
@@ -85,12 +85,31 @@ async fn fetch(app: &App, id: &str) -> Answer<Theirs> {
         );
     }
     let text = machines::small(r).await.map_err(|_| away())?;
-    serde_json::from_slice(&text).map_err(|_| away())
+    let theirs: Theirs = serde_json::from_slice(&text).map_err(|_| away())?;
+    if !each_once(&theirs) {
+        return refuse(
+            StatusCode::BAD_GATEWAY,
+            "That machine's list of users and keys is broken, so nothing is copied.",
+        );
+    }
+    Ok(theirs)
+}
+
+/// A name or key that is there twice could be shown one way and copied another.
+fn each_once(theirs: &Theirs) -> bool {
+    let mut names = HashSet::new();
+    let mut ids = HashSet::new();
+    theirs.users.iter().all(|u| names.insert(u.name.as_str()))
+        && theirs.keys.iter().all(|k| ids.insert(k.id.as_str()))
 }
 
 fn good_name(name: &str) -> bool {
     let fine = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c);
-    !name.is_empty() && name.len() <= 32 && name.chars().all(fine) && name != MACHINE_ADMIN
+    !name.is_empty()
+        && name.len() <= 32
+        && name.chars().all(fine)
+        && !only_dots(name)
+        && name != MACHINE_ADMIN
 }
 
 fn hex_of(text: &str, most: usize) -> bool {
@@ -249,4 +268,26 @@ pub async fn take(
         (users, keys)
     })?;
     Ok(Json(json!({ "users": users, "keys": keys })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_list_names_each_user_and_key_once() {
+        let user = |name: &str, admin| json!({ "name": name, "admin": admin, "second_step": false, "limited": false });
+        let read = |users: Vec<Value>| -> Theirs {
+            serde_json::from_value(json!({ "users": users, "keys": [] })).unwrap()
+        };
+        assert!(each_once(&read(vec![
+            user("kim", false),
+            user("lee", true)
+        ])));
+        assert!(!each_once(&read(vec![
+            user("kim", true),
+            user("kim", false)
+        ])));
+        assert!(!good_name(".") && !good_name("..") && good_name("a.b"));
+    }
 }

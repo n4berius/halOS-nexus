@@ -73,10 +73,15 @@ fn same(a: &str, b: &str) -> bool {
     a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0, |d, (x, y)| d | (x ^ y)) == 0
 }
 
+/// "." and ".." can't be part of an address, so such a user couldn't be removed.
+pub fn only_dots(name: &str) -> bool {
+    name.chars().all(|c| c == '.')
+}
+
 fn checked_name(name: &str) -> Answer<String> {
     let name = name.trim().to_lowercase();
     let fine = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_.".contains(c);
-    if name.is_empty() || name.len() > 32 || !name.chars().all(fine) {
+    if only_dots(&name) || name.len() > 32 || !name.chars().all(fine) {
         return refuse(
             StatusCode::BAD_REQUEST,
             "A name has letters, digits, dots, dashes and underscores, up to 32 of them.",
