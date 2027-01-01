@@ -17,6 +17,8 @@ COPY --from=server /src/target/release/halos-nexus /usr/local/bin/
 # To know the sites it downloads models from.
 COPY --from=server /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
 COPY --from=page /ui/dist /usr/share/halos-nexus
+# To read SMB shares. Nothing is mounted, so it needs no rights.
+RUN apt-get update && apt-get install -y --no-install-recommends smbclient && rm -rf /var/lib/apt/lists/*
 # It needs no rights of its own: one folder to write to, and a port above 1024.
 RUN install -d -o 10001 -g 10001 -m 700 /data
 USER 10001:10001

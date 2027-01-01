@@ -2,13 +2,14 @@
 import { useEffect, useRef, useState } from 'preact/hooks'
 import { api } from './api'
 import { gb } from './manage'
-import { ask, Btn, Loading, useGet } from './ui'
+import { ask, Btn, Field, Form, Loading, useGet } from './ui'
 
 interface Going { done: number; total: number; error: string | null }
 interface On { id: string; name: string; here: boolean; copy: Going | null }
 interface Model { engine: string; engine_name: string; id: string; name: string; bytes: number; whole: boolean; download: Going | null; machines: On[] }
-interface Offered { engine: string; engine_name: string; id: string; name: string; gib: number }
-interface Library { models: Model[]; offered: Offered[]; old: string[]; used: number; free: number }
+interface Share { id: string; name: string; user: string; looked: boolean; error: string | null }
+interface Offered { engine: string; engine_name: string; id: string; name: string; gib: number; shares: { id: string; name: string }[] }
+interface Library { models: Model[]; offered: Offered[]; old: string[]; shares: Share[]; used: number; free: number }
 
 // Names come from machines, and go into an address.
 const at = (m: { engine: string; id: string }, more = '') => `/library/${encodeURIComponent(m.engine)}/${encodeURIComponent(m.id)}${more}`
@@ -25,7 +26,29 @@ function Progress({ going, label }: { going: Going; label: string }) {
   )
 }
 
-function Download({ offered, close, take }: { offered: Offered[]; close: () => void; take: (m: Offered) => Promise<unknown> }) {
+function AddShare({ close, done }: { close: () => void; done: () => unknown }) {
+  const box = useRef<HTMLDialogElement>(null)
+  const [server, setServer] = useState('')
+  const [folder, setFolder] = useState('')
+  const [user, setUser] = useState('')
+  const [password, setPassword] = useState('')
+  useEffect(() => { box.current?.showModal() }, [])
+  return (
+    <dialog ref={box} onCancel={close}>
+      <h2>Add an SMB share</h2>
+      <p class="mut sm">Nexus only reads it. Machines never sign in to it.</p>
+      <Form ok="Connect" run={async () => { await api('POST', '/shares', { server, folder, user, password }); await done(); close() }}>
+        <Field label="Server" value={server} set={setServer} placeholder="nas.local" />
+        <Field label="Share, and a folder in it if you like" value={folder} set={setFolder} placeholder="models" />
+        <label>Name to sign in with (empty for a guest)<input value={user} autocomplete="off" autocapitalize="off" onInput={(e) => setUser(e.currentTarget.value)} /></label>
+        <label>Password<input type="password" value={password} autocomplete="off" onInput={(e) => setPassword(e.currentTarget.value)} /></label>
+      </Form>
+      <div class="acts"><button type="button" class="b" onClick={close}>Cancel</button></div>
+    </dialog>
+  )
+}
+
+function Download({ offered, close, take }: { offered: Offered[]; close: () => void; take: (m: Offered, share?: string) => Promise<unknown> }) {
   const box = useRef<HTMLDialogElement>(null)
   const [find, setFind] = useState('')
   useEffect(() => { box.current?.showModal() }, [])
@@ -39,7 +62,10 @@ function Download({ offered, close, take }: { offered: Offered[]; close: () => v
         {found.map((m) => (
           <div key={m.engine + '/' + m.id}>
             <span class="fill"><b class="break">{m.name}</b><span class="mut sm">about {m.gib} GB · {m.engine_name}</span></span>
-            <Btn label={'Download ' + m.name} run={async () => { await take(m); close() }}>Download</Btn>
+            <span class="acts start">
+              {m.shares.map((s) => <Btn key={s.id} label={`Take ${m.name} from ${s.name}`} run={async () => { await take(m, s.id); close() }}>From {s.name}</Btn>)}
+              <Btn label={'Download ' + m.name} run={async () => { await take(m); close() }}>Download</Btn>
+            </span>
           </div>
         ))}
         {!found.length && <p class="mut">{offered.length ? 'No model has that name.' : 'There is nothing more to download.'}</p>}
@@ -52,10 +78,11 @@ function Download({ offered, close, take }: { offered: Offered[]; close: () => v
 export function LibraryPage() {
   const { data, error, reload } = useGet<Library>('/library', 3000)
   const [adding, setAdding] = useState(false)
+  const [sharing, setSharing] = useState(false)
   if (!data) return <Loading error={error} />
   const post = async (path: string, body: unknown) => { await api('POST', path, body); await reload() }
   const drop = async (path: string) => { await api('DELETE', path); await reload() }
-  const add = (m: { engine: string; id: string }) => post('/library', { engine: m.engine, id: m.id })
+  const add = (m: { engine: string; id: string }, share?: string) => post('/library', { engine: m.engine, id: m.id, share })
   const remove = async (m: Model) => {
     if (await ask(`Delete ${m.name} from the library? Machines keep their own copies.`, 'Delete')) await drop(at(m))
   }
@@ -108,9 +135,24 @@ export function LibraryPage() {
         <div class="rows">
           <div><span class="fill"><b>Nexus’s own storage</b><span class="mut sm">{gb(data.used)} used · {gb(data.free)} free</span>
             <span class="bar"><i style={{ width: (data.used + data.free ? (data.used / (data.used + data.free)) * 100 : 0) + '%' }} /></span></span></div>
+          {data.shares.map((s) => (
+            <div key={s.id}>
+              <span class="fill">
+                <b class="break">{s.name}</b>
+                <span class="mut sm">SMB · {s.user || 'as a guest'} · read only</span>
+                {s.error && <span class="err sm break">Nexus can’t read it: {s.error}.</span>}
+              </span>
+              <span class="acts start">
+                <Btn label={'Look again at ' + s.name} run={() => post(`/shares/${s.id}/look`, undefined)}>Look again</Btn>
+                <Btn kind="d" label={'Remove ' + s.name} run={async () => { if (await ask(`Remove ${s.name}? Nothing on it is touched.`, 'Remove')) await drop('/shares/' + s.id) }}>Remove</Btn>
+              </span>
+            </div>
+          ))}
         </div>
+        <div><button type="button" class="b" onClick={() => setSharing(true)}>Add an SMB share</button></div>
       </section>
       {adding && <Download offered={data.offered} close={() => setAdding(false)} take={add} />}
+      {sharing && <AddShare close={() => setSharing(false)} done={reload} />}
     </>
   )
 }

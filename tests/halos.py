@@ -9,7 +9,9 @@ too: cargo build, and cd ui && npm run build. It stops at the first failure.
 """
 import json
 import os
+import pwd
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -36,9 +38,47 @@ def ask(c, path, model, key, **more):
     return r.status, r.headers, r.read().decode()
 
 
+def smb_server(folder, port):
+    """Samba's own server, sharing `folder`/share as "models" to one name and password, and `folder`/open
+    as "open" to anyone. It has to run as the administrator."""
+    for name in ("share", "open", "private", "lock", "state", "cache", "pid", "ncalrpc"):
+        os.makedirs(os.path.join(folder, name), exist_ok=True)
+    conf = os.path.join(folder, "smb.conf")
+    me = pwd.getpwuid(os.getuid()).pw_name
+    with open(conf, "w") as f:
+        f.write(f"""[global]
+ smb ports = {port}
+ interfaces = lo
+ bind interfaces only = yes
+ map to guest = bad user
+ passdb backend = tdbsam:{folder}/private/users.tdb
+ private dir = {folder}/private
+ lock directory = {folder}/lock
+ state directory = {folder}/state
+ cache directory = {folder}/cache
+ pid directory = {folder}/pid
+ ncalrpc dir = {folder}/ncalrpc
+ log file = {folder}/log
+[models]
+ path = {folder}/share
+ valid users = {me}
+ force user = {me}
+ read only = yes
+[open]
+ path = {folder}/open
+ guest ok = yes
+ force user = {me}
+ read only = yes
+""")
+    root = [] if os.getuid() == 0 else ["sudo", "-n"]
+    subprocess.run([*root, "smbpasswd", "-c", conf, "-s", "-a", me], input=f"{PASSWORD}\n{PASSWORD}\n", text=True, check=True, capture_output=True)
+    # In a group of its own: when it stops, smbd stops everything in its group.
+    return subprocess.Popen([*root, "smbd", "-F", "--no-process-group", "-s", conf], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL, start_new_session=True), me
+
+
 def main():
     tmp = tempfile.mkdtemp(prefix="nexus.")
-    runs, server = [], None
+    runs, server, smb = [], None, None
     try:
         link, port = free_port(), free_port()
         step("Start halOS and Nexus")
@@ -169,6 +209,58 @@ def main():
         check(any(m["id"] == new["id"] for m in nexus.api("GET", on("models"))["installed"]), "the machine doesn't list it")
         check(entry()["machines"][0]["copy"] is None, "the finished copy stays listed")
 
+        if shutil.which("smbd") and shutil.which("smbclient"):
+            # Also smbpasswd, and sudo when not the administrator.
+            step("A model on an SMB share is taken into the library")
+            smb_port = free_port()
+            smb, me = smb_server(os.path.join(tmp, "smb"), smb_port)
+            offered = nexus.api("GET", "/library")["offered"]
+            new = min((m for m in offered if m["engine"] == "halogen" and m["id"] not in here), key=lambda m: m["gib"])
+            # Its own files, fetched once to learn them, then kept only on the share.
+            which = {"engine": new["engine"], "id": new["id"]}
+            taken = lambda: next(m for m in nexus.api("GET", "/library")["models"] if m["id"] == new["id"])
+            def whole():
+                x = taken()
+                check(not x["download"] or not x["download"]["error"], f"taking it failed: {x}")
+                return x["whole"]
+            nexus.api("POST", "/library", which)
+            wait("the download", whole, 180)
+            library = os.path.join(tmp, "nexus", "library")
+            with open(os.path.join(library, "models.json")) as f:
+                files = next(m for m in json.load(f) if m["id"] == new["id"])["files"]
+            for f in files:
+                to = os.path.join(tmp, "smb", "share", "kept here", new["id"], f["path"])
+                os.makedirs(os.path.dirname(to), exist_ok=True)
+                shutil.copyfile(os.path.join(library, "blobs", f["sha256"]), to)
+            nexus.api("DELETE", f"/library/{new['engine']}/{new['id']}")
+            share = {"server": f"127.0.0.1:{smb_port}", "folder": "models", "user": me, "password": PASSWORD}
+            def listening():
+                check(smb.poll() is None, f"smbd stopped: {smb.poll()}")
+                return socket.socket().connect_ex(("127.0.0.1", smb_port)) == 0
+            wait("the share server", listening, 30)
+            nexus.api("POST", "/shares", share)
+            wrong = nexus.api("POST", "/shares", share | {"password": "not this one"}, expect=400)
+            check("refused the name or password" in wrong["error"], f"{wrong}")
+            # As a guest, with no name.
+            nexus.api("POST", "/shares", {"server": f"127.0.0.1:{smb_port}", "folder": "open"})
+            shares = nexus.api("GET", "/library")["shares"]
+            guest = next(s for s in shares if s["name"].endswith("/open"))
+            check(not guest["error"], f"{guest}")
+            nexus.api("DELETE", f"/shares/{guest['id']}")
+            shares = nexus.api("GET", "/library")["shares"]
+            check(len(shares) == 1 and "password" not in shares[0], f"{shares}")
+            kept = os.path.join(tmp, "nexus", "shares", "shares.json")
+            check(os.stat(kept).st_mode & 0o077 == 0, "others on the computer can read the share's password")
+            found = next(m for m in nexus.api("GET", "/library")["offered"] if m["id"] == new["id"])
+            check([s["id"] for s in found["shares"]] == [shares[0]["id"]], f"it isn't found on the share: {found}")
+            nexus.api("POST", "/library", which | {"share": shares[0]["id"]})
+            wait("the model from the share", whole, 120)
+            if shutil.which("node") and not subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode:
+                shots = os.environ.get("SHOTS")
+                subprocess.run(["node", os.path.join(HERE, "pages.cjs")], env={**os.environ, "NEXUS": nexus.base, "PASSWORD": PASSWORD, "MACHINE": id_, "ONLY": "library", **({"SHOTS": os.path.join(shots, "share")} if shots else {})}, check=True)
+            nexus.api("DELETE", f"/shares/{shares[0]['id']}")
+            check(not nexus.api("GET", "/library")["shares"], "the share stayed")
+
         step("Apps use it through Nexus's address, with a key of Nexus")
         key = nexus.api("POST", "/keys", {"name": "app"})["secret"]
         listed = json.loads(nexus.raw("GET", "/v1/models", headers={"Authorization": "Bearer " + key}).read())
@@ -229,6 +321,9 @@ def main():
             print("---", *r.lines[-20:], sep="")
         raise SystemExit(f"FAILED: {e}")
     finally:
+        if smb:
+            smb.terminate()
+            smb.wait(10)
         if server:
             server.terminate()
             server.wait(10)
