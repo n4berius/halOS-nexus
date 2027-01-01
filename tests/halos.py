@@ -121,6 +121,29 @@ def main():
         nexus.api("POST", on("updates/halos/back"), expect=403)
         nexus.api("POST", on("updates/halos/cancel"))
 
+        step("Engines, logs and the self-test are managed from Nexus")
+        engines = nexus.api("GET", on("engines"))["engines"]
+        check({"halogen", "llama"} <= {e["id"] for e in engines}, f"{engines}")
+        detail = nexus.api("GET", on("engines/halogen"))
+        config = detail["config"]
+        check(nexus.api("POST", on("engines/halogen/estimate"), config)["verdict"] in ("fits", "tight"), "no estimate")
+        nexus.api("PUT", on("engines/halogen/config"), config)
+        # Saving restarted it, and nothing else is changed while it starts.
+        wait("the restart", lambda: not nexus.api("GET", on("engines/llama/uninstall"))["blocked"], 90)
+        nexus.api("POST", on("engines/llama/install"))
+        wait("llama.cpp", lambda: next(e for e in nexus.api("GET", on("engines"))["engines"] if e["id"] == "llama")["installed"], 120)
+        p = nexus.api("GET", on("engines/llama/uninstall"))
+        check(not p["blocked"], f"llama.cpp can't be uninstalled: {p}")
+        nexus.api("POST", on("engines/llama/uninstall"))
+        logs = nexus.api("GET", on("logs") + "?source=halos&debug=1")
+        check(logs["sources"] and "text" in logs, f"{logs}")
+        report = nexus.raw("GET", "/api" + on("logs/report")).read().decode()
+        check(report.startswith("halOS "), report[:80])
+        nexus.api("DELETE", on("logs"))
+        nexus.api("POST", on("self-test"), {"sleep": False, "sound": False, "engines": False})
+        wait("the self-test", lambda: (x := nexus.api("GET", on("self-test")))["step"] is None and x["report"] and x["report"]["finished"], 180)
+        wait("the engine", lambda: nexus.api("GET", "/machines")[0]["status"]["state"] == "running", 90)
+
         step("Apps use it through Nexus's address, with a key of Nexus")
         key = nexus.api("POST", "/keys", {"name": "app"})["secret"]
         listed = json.loads(nexus.raw("GET", "/v1/models", headers={"Authorization": "Bearer " + key}).read())

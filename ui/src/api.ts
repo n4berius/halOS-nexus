@@ -34,6 +34,7 @@ export interface InstalledModel {
   name: string
   repo: string
   kind: string
+  format: 'native' | 'loom'
   size: number
   engine: string | null
   in_use: boolean
@@ -91,4 +92,53 @@ export async function api<T = unknown>(method: string, path: string, body?: unkn
     throw new Error((data as { error?: string }).error ?? 'That didn’t work.')
   }
   return data as T
+}
+export interface Engine {
+  id: string
+  name: string
+  description: string
+  version: string
+  experimental: boolean
+  state: string
+  message: string
+  model_name: string
+  go_back: { model: string } | null
+  installed: boolean
+  installing: boolean
+  install_error: string
+  disk: number // bytes it takes on the system drive, at most
+}
+export interface Alert { id: string; level: 'info' | 'warning' | 'error'; title: string; text: string }
+export interface Engines { engines: Engine[]; alerts: Alert[] }
+export interface Config { model: string | null; values: Record<string, string>; extra: Record<string, string>; mode: string; npu_models: string[] }
+export interface Setting {
+  key: string
+  group: string
+  label: string
+  help: string
+  kind: 'choice' | 'toggle' | 'number' | 'text' // toggle values are "1" and "0"
+  default: string // "" = the engine decides
+  choices: { value: string; label: string }[]
+  min?: number
+  max?: number
+  advanced: boolean
+  only: 'loom' | 'native' | null // only for a model of that format
+}
+export interface Estimate { text: string; verdict: 'fits' | 'tight' | 'too_big'; fix: Record<string, string> | null }
+export interface EngineDetail {
+  name: string
+  config: Config
+  recommended: Config | null
+  settings: Setting[]
+  modes: { id: string; name: string; text: string; npu: boolean }[]
+  npu_models: { id: string; name: string; installed: boolean }[]
+}
+export interface Logs { sources: { id: string; name: string }[]; size: string | null; text: string }
+export interface SelfTest {
+  step: string | null
+  report: { at: number; finished: boolean; checks: { title: string; result: 'works' | 'problem' | 'skipped'; text: string; log?: string[] }[] } | null
+  can_sleep: boolean
+  swap_for_sound: string | null
+  other_engines: string[]
+  pictures: boolean
 }

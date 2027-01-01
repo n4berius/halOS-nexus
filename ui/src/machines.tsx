@@ -1,6 +1,7 @@
 // The overview, one machine, and adding one.
 import { useState } from 'preact/hooks'
 import { api, type Machine, type Overview } from './api'
+import { Alerts, AlertCount, EngineSettings, EnginesTab, LogsTab, SelfTestPart } from './engines'
 import { ModelsTab, UpdatesTab } from './manage'
 import { ask, Btn, Field, Form, Loading, tell, useGet } from './ui'
 
@@ -104,15 +105,15 @@ export function AddPage() {
           <Field label="Address of the machine" value={address} set={setAddress} placeholder="halos.local" />
           <Field label="Code it shows" value={code} set={setCode} />
         </Form>
-        <p class="mut sm">Nexus can then manage its models and updates. Either side can disconnect.</p>
+        <p class="mut sm">Nexus can then manage its models, engines and updates, and read its logs. Either side can disconnect.</p>
       </section>
     </>
   )
 }
 
-const TABS = [['models', 'Models'], ['updates', 'Updates'], ['status', 'Status']]
+const TABS = [['models', 'Models'], ['engines', 'Engines'], ['updates', 'Updates'], ['logs', 'Logs'], ['status', 'Status']]
 
-export function MachinePage({ id, tab }: { id: string; tab: string }) {
+export function MachinePage({ id, tab, part }: { id: string; tab: string; part: string }) {
   const { data: machines, error } = useGet<Machine[]>('/machines', 3000)
   const m = machines?.find((x) => x.id === id)
   if (!machines) return <Loading error={error} />
@@ -125,10 +126,14 @@ export function MachinePage({ id, tab }: { id: string; tab: string }) {
       <div class="head"><h1 class="break">{m.name}</h1><State m={m} /></div>
       {!m.online && <p class="note wa">It doesn’t answer. If your router gave it a new address, type it below.</p>}
       {m.online && s && !s.shared && <p class="note wa">Its halOS is older and doesn’t know Nexus: while it is connected, even halos_admin has no chat there. Update halOS on it.</p>}
+      {m.online && <Alerts key={m.id} m={m} />}
       {m.online && <nav class="tabs" aria-label={'Parts of ' + m.name}>
         {TABS.map(([t, label]) => <a key={t} href={`#/machine/${m.id}/${t}`} aria-current={t === here ? 'page' : undefined}>{label}</a>)}
       </nav>}
-      {here === 'models' ? <ModelsTab key={m.id} m={m} /> : here === 'updates' ? <UpdatesTab key={m.id} m={m} /> : <>
+      {here === 'models' ? <ModelsTab key={m.id} m={m} />
+        : here === 'engines' ? (part ? <EngineSettings key={m.id + part} m={m} id={part} /> : <EnginesTab key={m.id} m={m} />)
+        : here === 'updates' ? <UpdatesTab key={m.id} m={m} />
+        : here === 'logs' ? <LogsTab key={m.id} m={m} /> : <>
         <section>
           <div class="card" style={{ maxWidth: '520px' }}>
             <div class="break">{s?.model_name || 'No model yet'}{s?.engine && <span class="mut"> · {s.engine}</span>}</div>
@@ -137,6 +142,7 @@ export function MachinePage({ id, tab }: { id: string; tab: string }) {
           </div>
           {machines[0].id === m.id && m.online && <p><a href={'#/bring/' + m.id}>Copy its users and API keys into Nexus</a></p>}
         </section>
+        {m.online && <SelfTestPart key={m.id} m={m} />}
         <section>
           <h2>Address</h2>
           <Address m={m} />

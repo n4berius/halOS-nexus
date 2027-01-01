@@ -428,10 +428,29 @@ fn allowed(method: &Method, path: &str) -> bool {
     parts.iter().all(plain)
         && matches!(
             (method.as_str(), parts.as_slice()),
-            ("GET", ["models" | "jobs" | "updates"] | ["models", "terms"])
+            (
+                "GET",
+                ["models" | "jobs" | "updates" | "engines" | "logs" | "self-test"]
+                    | ["models", "terms"]
+                    | ["logs", "report"]
+                    | ["engines", _]
+                    | ["engines", _, "uninstall"]
+            ) | ("PUT", ["engines", _, "config"])
                 | (
                     "POST",
-                    ["engines", _, "use" | "start" | "stop" | "restart"]
+                    [
+                        "engines",
+                        _,
+                        "use"
+                            | "start"
+                            | "stop"
+                            | "restart"
+                            | "go-back"
+                            | "estimate"
+                            | "install"
+                            | "uninstall"
+                    ] | ["alerts", _, "dismiss"]
+                        | ["self-test"]
                         | ["models", "download" | "accept" | "check"]
                         | ["models", _, "update" | "back"]
                         | ["jobs", _, "pause" | "resume" | "cancel"]
@@ -439,7 +458,10 @@ fn allowed(method: &Method, path: &str) -> bool {
                         | ["updates", _, "install" | "back" | "cancel"]
                         | ["system", "power"]
                 )
-                | ("DELETE", ["models", _])
+                | (
+                    "DELETE",
+                    ["models", _] | ["logs"] | ["engines", _, "install"]
+                )
         )
 }
 
@@ -464,8 +486,8 @@ pub async fn command(
     let mut ask = client(&app, &id)?
         .request(
             method.clone(),
-            // Only the terms of a model are asked for with a question.
-            match query.filter(|_| path == "models/terms") {
+            // Only the terms of a model and the logs are asked for with a question.
+            match query.filter(|_| path == "models/terms" || path == "logs") {
                 Some(q) => format!("{}/api/{path}?{q}", base(&m.address)),
                 None => format!("{}/api/{path}", base(&m.address)),
             },
@@ -482,8 +504,22 @@ pub async fn command(
             format!("{} doesn't answer.", m.name),
         )
     };
+    let off_text = |name: &str| Fail(StatusCode::BAD_GATEWAY, format!("{name} sent no report."));
     let r = ask.send().await.map_err(off)?;
     let status = r.status();
+    // The report is a file of text, for a person to look through and pass on.
+    if path == "logs/report" && status.is_success() {
+        let text = small(r).await.map_err(|_| off_text(&m.name))?;
+        let headers = [
+            (header::CONTENT_TYPE, "text/plain; charset=utf-8"),
+            (
+                header::CONTENT_DISPOSITION,
+                "attachment; filename=\"halos-report.txt\"",
+            ),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ];
+        return Ok((headers, String::from_utf8_lossy(&text).into_owned()).into_response());
+    }
     // Read and written again: nothing but data gets to the page.
     let v: Value = serde_json::from_slice(&small(r).await?).unwrap_or_default();
     // Its sign-in trouble isn't Nexus's: a 401 would sign this browser out.
@@ -519,10 +555,12 @@ mod tests {
         assert!(allowed(&Method::POST, "engines/halogen/use"));
         assert!(allowed(&Method::POST, "updates/halos/install"));
         assert!(allowed(&Method::DELETE, "models/abc"));
+        assert!(allowed(&Method::PUT, "engines/halogen/config"));
+        assert!(allowed(&Method::GET, "logs/report"));
         for (method, path) in [
             (Method::GET, "ssh"),
             (Method::POST, "engines/../use"),
-            (Method::PUT, "engines/halogen/config"),
+            (Method::PUT, "engines/halogen/saves"),
             (Method::POST, "keys"),
         ] {
             assert!(!allowed(&method, path), "{path}");

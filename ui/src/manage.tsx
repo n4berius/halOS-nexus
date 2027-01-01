@@ -8,12 +8,12 @@ import { ask, Btn, Loading, tell, useGet } from './ui'
  * The address of a request to one machine. Engine, model and job names in it come from that machine,
  * and one with "../" in it would send the request to another machine, so only plain names pass.
  */
-function on(m: Machine, path: string) {
+export function on(m: Machine, path: string) {
   const [way] = path.split('?')
   if (!way.split('/').every((p) => /^[A-Za-z0-9._-]+$/.test(p) && p !== '.' && p !== '..')) throw new Error('That machine sent a name Nexus can’t use.')
   return `/machines/${m.id}/do/${path}`
 }
-const gb = (bytes: number) => bytes < 1e8 ? Math.ceil(bytes / 1e6) + ' MB' : (bytes / 1e9).toFixed(1) + ' GB'
+export const gb = (bytes: number) => bytes < 1e8 ? Math.ceil(bytes / 1e6) + ' MB' : (bytes / 1e9).toFixed(1) + ' GB'
 
 function Modal(p: { title: string; close: () => void; children: ComponentChildren }) {
   const box = useRef<HTMLDialogElement>(null)
@@ -147,7 +147,7 @@ export function ModelsTab({ m }: { m: Machine }) {
   )
 }
 
-const day = (t: number) => new Date(t * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+export const day = (t: number) => new Date(t * 1000).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
 // What a datetime-local field takes: this browser's time, without a zone.
 const local = (t: Date) => new Date(t.getTime() - t.getTimezoneOffset() * 60000).toISOString().slice(0, 16)
 const tonight = () => { const t = new Date(); t.setDate(t.getDate() + 1); t.setHours(3, 0, 0, 0); return local(t) }

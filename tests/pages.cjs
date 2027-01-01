@@ -24,12 +24,16 @@ const { NEXUS, PASSWORD, MACHINE, SHOTS } = process.env
     await page.getByLabel('Name').fill('sam')
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
-    for (const [name, hash, heading] of [['overview', '', 'Overview'], ['machine', 'machine/' + MACHINE, null], ['updates', 'machine/' + MACHINE + '/updates', null], ['status', 'machine/' + MACHINE + '/status', null], ['add', 'add', 'Add a machine'], ['connect', 'connect', 'Connect an app'], ['users', 'users', 'Users'], ['password', 'password', 'Your password']]) {
+    for (const [name, hash, heading] of [['overview', '', 'Overview'], ['machine', 'machine/' + MACHINE, null], ['engines', 'machine/' + MACHINE + '/engines', null], ['settings', 'machine/' + MACHINE + '/engines/halogen', null], ['updates', 'machine/' + MACHINE + '/updates', null], ['logs', 'machine/' + MACHINE + '/logs', null], ['status', 'machine/' + MACHINE + '/status', null], ['add', 'add', 'Add a machine'], ['connect', 'connect', 'Connect an app'], ['users', 'users', 'Users'], ['password', 'password', 'Your password']]) {
       await page.goto(`${NEXUS}/#/${hash}`)
       await page.getByRole('heading', { level: 1, ...(heading ? { name: heading } : {}) }).waitFor()
       if (name === 'machine') await page.getByText('In use').waitFor()
       if (name === 'updates') await page.getByRole('heading', { name: 'Engines' }).waitFor()
       if (name === 'overview') await page.getByRole('heading', { name: 'Machines' }).waitFor()
+      if (name === 'engines') await page.getByRole('link', { name: 'Settings of llama.cpp' }).waitFor()
+      if (name === 'settings') await page.getByRole('button', { name: 'Save' }).waitFor()
+      if (name === 'logs') await page.getByRole('link', { name: 'Download report' }).waitFor()
+      if (name === 'status') await page.getByRole('heading', { name: 'Self-test' }).waitFor()
       await look(name)
       // What only opens on a press.
       if (name === 'machine') {

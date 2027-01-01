@@ -8,7 +8,7 @@ It is at the very start, not released yet, and has only been tried against stand
 
 - **Connects machines** with an address and a six-digit code. Either side can disconnect. While connected, only `halos_admin` can sign in on a machine, its own API keys are off, and everything goes through Nexus. Nothing on it is deleted.
 - **Shows them:** what runs on each, memory, graphics, speed, power and temperature.
-- **Manages them:** download, use, update and delete models, stop or start the engine, update halOS and the engines, and restart or shut down.
+- **Manages them:** models, engines and their settings, updates of halOS and the engines, alerts, logs, the self-test, restart and shut down.
 - **Gives apps one address.** A request goes to a machine that runs the model it asks for, and a conversation stays on the machine that had it.
 - **Users and keys** of its own. Each user sees only their own keys.
 - **Takes over from your first machine,** if you want: its users keep their password and programs keep their key. Not copied: limits, prices, chats, memories, and people who sign in with a code or passkey.
