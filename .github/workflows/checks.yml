@@ -59,11 +59,12 @@ jobs:
         run: |
           npm install --prefix "$RUNNER_TEMP" --no-audit --no-fund playwright@1.63.0
           "$RUNNER_TEMP/node_modules/.bin/playwright" install --only-shell chromium
-      - name: Samba, to try SMB shares against
-        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends samba smbclient
+      - name: File servers, to try shares against
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends samba smbclient nfs-ganesha nfs-ganesha-vfs rpcbind
       - name: Nexus and halOS together, and every page at the width of a phone
         timeout-minutes: 10
         run: |
+          sudo systemctl stop smbd nmbd nfs-ganesha 2>/dev/null || true
           HALOS="$PWD/halos-checkout" HALOSD_BIN="$PWD/halos-checkout/target/debug/halosd" \
             NODE_PATH="$RUNNER_TEMP/node_modules" SHOTS="$RUNNER_TEMP/shots" tests/halos.py
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

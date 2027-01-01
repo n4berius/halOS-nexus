@@ -320,25 +320,20 @@ async fn take(app: Shared, m: Model, share: Share, job: Arc<Job>) -> Result<()> 
         }
         ensure!(library.free() > size + SPARE, "Nexus's drive is full");
         let part = library.part(&f.sha256);
-        let (mut child, mut from) = app.shares.read(&share, &format!("{at}{}", f.path))?;
+        let mut from = app.shares.read(&share, &format!("{at}{}", f.path)).await?;
         let mut out = tokio::fs::File::create(&part).await?;
-        let mut buf = vec![0; PIECE];
         let mut got = 0;
         loop {
-            let n = from.read(&mut buf).await?;
-            if n == 0 {
+            let piece = from.next().await?;
+            got += piece.len() as u64;
+            if piece.is_empty() || got > size {
                 break;
             }
-            got += n as u64;
-            if got > size {
-                break;
-            }
-            out.write_all(&buf[..n]).await?;
-            job.done.fetch_add(n as u64, Ordering::Relaxed);
+            out.write_all(&piece).await?;
+            job.done.fetch_add(piece.len() as u64, Ordering::Relaxed);
         }
         out.sync_all().await?;
-        let _ = child.start_kill();
-        let _ = child.wait().await;
+        from.close().await;
         if got != size || hash(&part).await? != f.sha256 {
             fs::remove_file(&part)?;
             bail!("{} on the share isn't the model's own file", f.path);

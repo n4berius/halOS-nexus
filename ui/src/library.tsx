@@ -7,7 +7,7 @@ import { ask, Btn, Field, Form, Loading, useGet } from './ui'
 interface Going { done: number; total: number; error: string | null }
 interface On { id: string; name: string; here: boolean; copy: Going | null }
 interface Model { engine: string; engine_name: string; id: string; name: string; bytes: number; whole: boolean; download: Going | null; machines: On[] }
-interface Share { id: string; name: string; user: string; looked: boolean; error: string | null }
+interface Share { id: string; kind: 'smb' | 'nfs'; name: string; user: string; looked: boolean; error: string | null }
 interface Offered { engine: string; engine_name: string; id: string; name: string; gib: number; shares: { id: string; name: string }[] }
 interface Library { models: Model[]; offered: Offered[]; old: string[]; shares: Share[]; used: number; free: number }
 
@@ -28,6 +28,7 @@ function Progress({ going, label }: { going: Going; label: string }) {
 
 function AddShare({ close, done }: { close: () => void; done: () => unknown }) {
   const box = useRef<HTMLDialogElement>(null)
+  const [kind, setKind] = useState<'smb' | 'nfs'>('smb')
   const [server, setServer] = useState('')
   const [folder, setFolder] = useState('')
   const [user, setUser] = useState('')
@@ -35,13 +36,23 @@ function AddShare({ close, done }: { close: () => void; done: () => unknown }) {
   useEffect(() => { box.current?.showModal() }, [])
   return (
     <dialog ref={box} onCancel={close}>
-      <h2>Add an SMB share</h2>
+      <h2>Add a share</h2>
       <p class="mut sm">Nexus only reads it. Machines never sign in to it.</p>
-      <Form ok="Connect" run={async () => { await api('POST', '/shares', { server, folder, user, password }); await done(); close() }}>
+      <Form ok="Connect" run={async () => { await api('POST', '/shares', { kind, server, folder, user, password }); await done(); close() }}>
+        <label>Kind<select value={kind} onChange={(e) => setKind(e.currentTarget.value as 'smb' | 'nfs')}><option value="smb">SMB (Windows, most NAS)</option><option value="nfs">NFS (Linux, some NAS)</option></select></label>
         <Field label="Server" value={server} set={setServer} placeholder="nas.local" />
-        <Field label="Share, and a folder in it if you like" value={folder} set={setFolder} placeholder="models" />
-        <label>Name to sign in with (empty for a guest)<input value={user} autocomplete="off" autocapitalize="off" onInput={(e) => setUser(e.currentTarget.value)} /></label>
-        <label>Password<input type="password" value={password} autocomplete="off" onInput={(e) => setPassword(e.currentTarget.value)} /></label>
+        {kind === 'smb' ? (
+          <>
+            <Field label="Share, and a folder in it if you like" value={folder} set={setFolder} placeholder="models" />
+            <label>Name to sign in with (empty for a guest)<input value={user} autocomplete="off" autocapitalize="off" onInput={(e) => setUser(e.currentTarget.value)} /></label>
+            <label>Password<input type="password" value={password} autocomplete="off" onInput={(e) => setPassword(e.currentTarget.value)} /></label>
+          </>
+        ) : (
+          <>
+            <Field label="Folder, as the server shares it" value={folder} set={setFolder} placeholder="/volume1/models" />
+            <p class="mut sm">NFS has no password: on the server, let this computer read that folder.</p>
+          </>
+        )}
       </Form>
       <div class="acts"><button type="button" class="b" onClick={close}>Cancel</button></div>
     </dialog>
@@ -139,7 +150,7 @@ export function LibraryPage() {
             <div key={s.id}>
               <span class="fill">
                 <b class="break">{s.name}</b>
-                <span class="mut sm">SMB · {s.user || 'as a guest'} · read only</span>
+                <span class="mut sm">{s.kind === 'nfs' ? 'NFS' : `SMB · ${s.user || 'as a guest'}`} · read only</span>
                 {s.error && <span class="err sm break">Nexus can’t read it: {s.error}.</span>}
               </span>
               <span class="acts start">
@@ -149,7 +160,7 @@ export function LibraryPage() {
             </div>
           ))}
         </div>
-        <div><button type="button" class="b" onClick={() => setSharing(true)}>Add an SMB share</button></div>
+        <div><button type="button" class="b" onClick={() => setSharing(true)}>Add a share</button></div>
       </section>
       {adding && <Download offered={data.offered} close={() => setAdding(false)} take={add} />}
       {sharing && <AddShare close={() => setSharing(false)} done={reload} />}
