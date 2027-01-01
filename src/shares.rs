@@ -133,6 +133,8 @@ impl Shares {
         let mut c = Command::new("smbclient");
         c.arg(format!("//{host}/{name}"))
             .args(["-p", port, "-s", "/dev/null", "-t", "30"]);
+        // A server that can encrypt does.
+        c.arg("--option=client smb encrypt=desired");
         // It wants somewhere to write, and the container's own disk is read-only.
         let samba = self.folder.join("samba");
         for dir in [
@@ -399,6 +401,10 @@ pub async fn remove(
         let mut kept = lock(&app.shares.kept);
         let mut next = kept.clone();
         next.retain(|s| s.id != id);
+        // The id comes from the address: nothing is done with one that isn't a share's.
+        if next.len() == kept.len() {
+            return refuse(StatusCode::NOT_FOUND, "There is no such share.");
+        }
         app.shares.write(&next)?;
         *kept = next;
     }
