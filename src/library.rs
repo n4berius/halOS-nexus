@@ -26,6 +26,8 @@ use crate::{Answer, App, Shared, machines, refuse};
 
 /// Room left on the drive, for Nexus's own small files.
 const SPARE: u64 = 1 << 30;
+/// How often the room left is looked at while a file arrives.
+const LOOK_AFTER: u64 = 64 << 20;
 const PIECE: usize = 1 << 20;
 /// A machine's list of models is a few hundred of these at the most.
 const MOST_FILES: usize = 500;
@@ -296,7 +298,8 @@ async fn download(app: Shared, m: Model, job: Arc<Job>) -> Result<()> {
             job.done.fetch_add(x.len(), Ordering::Relaxed);
             continue;
         }
-        fetch(library, &client, f, &to, &job)
+        // A model is about the size the machine said. A site that sends more is cut off.
+        fetch(library, &client, f, &to, &job, (m.gib + 2) << 30)
             .await
             .with_context(|| format!("{} didn't download", f.path))?;
     }
@@ -310,6 +313,7 @@ async fn fetch(
     f: &Part,
     to: &FilePath,
     job: &Job,
+    most: u64,
 ) -> Result<()> {
     let part = library.part(&f.sha256);
     let mut have = fs::metadata(&part).map_or(0, |x| x.len());
@@ -342,10 +346,22 @@ async fn fetch(
             .open(&part)
             .await?;
         let mut body = r.bytes_stream();
+        let mut unlooked = 0;
         while let Some(piece) = body.next().await {
             let piece = piece?;
+            let size = piece.len() as u64;
+            if job.done.fetch_add(size, Ordering::Relaxed) + size > most {
+                drop(out);
+                fs::remove_file(&part)?;
+                bail!("more arrived than the model holds, so it was deleted");
+            }
+            // Not every site says how long a file is.
+            unlooked += size;
+            if unlooked >= LOOK_AFTER {
+                unlooked = 0;
+                ensure!(library.free() > SPARE, "Nexus's drive is full");
+            }
             out.write_all(&piece).await?;
-            job.done.fetch_add(piece.len() as u64, Ordering::Relaxed);
         }
         out.sync_all().await?;
     } else {
@@ -713,6 +729,36 @@ mod tests {
         let mut bad = model(&hash, "file");
         bad.id = "a/b".into();
         assert!(!bad.sound());
+    }
+
+    #[tokio::test]
+    async fn a_download_longer_than_the_model_is_cut_off() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            let (mut c, _) = listener.accept().await.unwrap();
+            let _ = c.read(&mut [0; 2048]).await;
+            // No length, and no end.
+            let _ = c
+                .write_all(b"HTTP/1.1 200 OK\r\nconnection: close\r\n\r\n")
+                .await;
+            while c.write_all(&[0; 4096]).await.is_ok() {}
+        });
+        let dir = std::env::temp_dir().join(format!("nexus-endless-{}", std::process::id()));
+        let library = Library::open(&dir, address.clone(), address).unwrap();
+        let f = model(&"a".repeat(64), "file").files.remove(0);
+        let job = Job {
+            done: AtomicU64::new(0),
+            total: AtomicU64::new(0),
+            failed: Mutex::default(),
+            task: Mutex::default(),
+        };
+        let to = library.blob(&f.sha256);
+        let got = fetch(&library, &public().unwrap(), &f, &to, &job, 1 << 20).await;
+        assert!(got.unwrap_err().to_string().contains("more arrived"));
+        assert!(!to.exists() && !library.part(&f.sha256).exists());
+        fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
