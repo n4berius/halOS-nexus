@@ -6,6 +6,7 @@ mod code;
 mod library;
 mod machines;
 mod proxy;
+mod shares;
 mod store;
 mod tls;
 
@@ -30,6 +31,7 @@ pub struct App {
     proxy: proxy::Proxy,
     shown: bring::Shown,
     library: library::Library,
+    shares: shares::Shares,
 }
 
 pub type Shared = Arc<App>;
@@ -125,6 +127,9 @@ fn routes(app: Shared, pages: PathBuf) -> Router {
         .route("/machines/{id}/do/{*path}", any(machines::command))
         .route("/machines/{id}/bring", get(bring::look).post(bring::take))
         .route("/library", get(library::shown).post(library::add))
+        .route("/shares", post(shares::add))
+        .route("/shares/{id}", delete(shares::remove))
+        .route("/shares/{id}/look", post(shares::look_again))
         .route("/library/{engine}/{model}", delete(library::remove))
         .route("/library/{engine}/{model}/copy", post(library::begin_copy))
         .route(
@@ -173,8 +178,10 @@ async fn main() -> Result<()> {
         setting("HALOS_NEXUS_HF", "https://huggingface.co"),
         setting("HALOS_NEXUS_GITHUB", "https://raw.githubusercontent.com"),
     )?;
+    let shares = shares::Shares::open(&data)?;
     let app = Arc::new(App {
         library,
+        shares,
         store: store::Store::open(data)?,
         auth: auth::Auth::new(proxy)?,
         machines: machines::Machines::default(),
@@ -182,6 +189,12 @@ async fn main() -> Result<()> {
         shown: bring::Shown::default(),
     });
     tokio::spawn(machines::watch(app.clone()));
+    for share in app.shares.all() {
+        let app = app.clone();
+        tokio::spawn(async move {
+            let _ = app.shares.look(&share).await;
+        });
+    }
     let listener = tokio::net::TcpListener::bind(&listen)
         .await
         .with_context(|| format!("can't listen on {listen}"))?;

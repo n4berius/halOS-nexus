@@ -21,6 +21,7 @@ use sha2::{Digest, Sha256};
 use tokio::io::{AsyncReadExt, AsyncSeekExt, AsyncWriteExt};
 
 use crate::auth::Admin;
+use crate::shares::{self, Share};
 use crate::store::{Machine, hex, lock};
 use crate::{Answer, App, Shared, machines, refuse};
 
@@ -51,6 +52,9 @@ pub struct Model {
     revision: String,
     gib: u64,
     files: Vec<Part>,
+    /// The share it is taken from, if not from where its maker published it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    share: Option<String>,
 }
 
 /// One as a machine's list has it.
@@ -287,6 +291,53 @@ fn public() -> Result<reqwest::Client> {
         .build()?)
 }
 
+/// Takes the files from a share. Each is kept only if it is the very file the machine named.
+async fn take(app: Shared, m: Model, share: Share, job: Arc<Job>) -> Result<()> {
+    let library = &app.library;
+    let files = app.shares.look(&share).await?;
+    let paths: Vec<&str> = m.files.iter().map(|f| f.path.as_str()).collect();
+    let at = shares::holds(&files, &paths).context("the share doesn't hold all of it")?;
+    let sizes: Vec<u64> = paths
+        .iter()
+        .map(|p| files.get(&format!("{at}{p}")).copied().unwrap_or(0))
+        .collect();
+    job.total.store(sizes.iter().sum(), Ordering::Relaxed);
+    for (f, size) in m.files.iter().zip(sizes) {
+        let to = library.blob(&f.sha256);
+        if to.is_file() {
+            job.done.fetch_add(size, Ordering::Relaxed);
+            continue;
+        }
+        ensure!(library.free() > size + SPARE, "Nexus's drive is full");
+        let part = library.part(&f.sha256);
+        let (mut child, mut from) = app.shares.read(&share, &format!("{at}{}", f.path))?;
+        let mut out = tokio::fs::File::create(&part).await?;
+        let mut buf = vec![0; PIECE];
+        let mut got = 0;
+        loop {
+            let n = from.read(&mut buf).await?;
+            if n == 0 {
+                break;
+            }
+            got += n as u64;
+            if got > size {
+                break;
+            }
+            out.write_all(&buf[..n]).await?;
+            job.done.fetch_add(n as u64, Ordering::Relaxed);
+        }
+        out.sync_all().await?;
+        let _ = child.start_kill();
+        let _ = child.wait().await;
+        if got != size || hash(&part).await? != f.sha256 {
+            fs::remove_file(&part)?;
+            bail!("{} on the share isn't the model's own file", f.path);
+        }
+        fs::rename(&part, &to)?;
+    }
+    Ok(())
+}
+
 async fn download(app: Shared, m: Model, job: Arc<Job>) -> Result<()> {
     let library = &app.library;
     // An estimate: the sites don't say until asked for each file.
@@ -520,7 +571,18 @@ pub async fn shown(State(app): State<Shared>, _: Admin) -> Json<Value> {
                 .push(json!({ "id": m.id, "name": m.name, "here": l.here }));
             if !have.contains(&key) {
                 offered.entry(key).or_insert_with(|| {
+                    let paths: Vec<&str> = l.model.files.iter().map(|f| f.path.as_str()).collect();
+                    let from: Vec<Value> = app
+                        .shares
+                        .all()
+                        .iter()
+                        .filter(|s| {
+                            matches!(app.shares.files(&s.id), Some(Ok(f)) if shares::holds(&f, &paths).is_some())
+                        })
+                        .map(|s| json!({ "id": s.id, "name": s.name() }))
+                        .collect();
                     json!({
+                        "shares": from,
                         "engine": l.model.engine,
                         "engine_name": l.model.engine_name,
                         "id": l.model.id,
@@ -573,6 +635,7 @@ pub async fn shown(State(app): State<Shared>, _: Admin) -> Json<Value> {
         "models": models,
         "offered": offered.into_values().collect::<Vec<_>>(),
         "old": old,
+        "shares": shares::shown(&app.shares),
         "used": used,
         "free": library.free(),
     }))
@@ -582,6 +645,9 @@ pub async fn shown(State(app): State<Shared>, _: Admin) -> Json<Value> {
 pub struct Which {
     engine: String,
     id: String,
+    /// Take it from this share.
+    #[serde(default)]
+    share: Option<String>,
 }
 
 /// Downloads a model to Nexus, or goes on with one that stopped.
@@ -605,12 +671,14 @@ pub async fn add(State(app): State<Shared>, _: Admin, Json(w): Json<Which>) -> A
                     break;
                 }
             }
-            let Some(m) = found else {
+            let Some(mut m) = found else {
                 return refuse(
                     StatusCode::NOT_FOUND,
                     "No machine that answers has that model in its list.",
                 );
             };
+            // Only this side says where it comes from.
+            m.share = w.share.clone();
             let mut kept = lock(&app.library.kept);
             if !kept.iter().any(|o| o.engine == m.engine && o.id == m.id) {
                 let mut next = kept.clone();
@@ -624,7 +692,19 @@ pub async fn add(State(app): State<Shared>, _: Admin, Json(w): Json<Which>) -> A
     if !app.library.whole(&m) {
         let what = (m.engine.clone(), m.id.clone(), None);
         let shared = app.clone();
-        Library::go(&app, what, move |job| download(shared, m, job));
+        let from = w.share.or_else(|| m.share.clone());
+        match from {
+            Some(id) => {
+                let Some(share) = app.shares.find(&id) else {
+                    return refuse(
+                        StatusCode::NOT_FOUND,
+                        "That share is gone. Delete the model and add it again.",
+                    );
+                };
+                Library::go(&app, what, move |job| take(shared, m, share, job));
+            }
+            None => Library::go(&app, what, move |job| download(shared, m, job)),
+        }
     }
     Ok(Json(json!({})))
 }
@@ -709,6 +789,7 @@ mod tests {
             name: "A model".into(),
             revision: "abc".into(),
             gib: 3,
+            share: None,
             files: vec![Part {
                 sha256: file.into(),
                 repo: "maker/name".into(),

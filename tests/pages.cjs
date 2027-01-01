@@ -1,9 +1,9 @@
 // Opens every page at the width of a phone and of a computer, light and dark. Fails when something
-// sticks out sideways. SHOTS=DIR keeps the pictures. Run by tests/halos.py.
+// sticks out sideways. SHOTS=DIR keeps the pictures, ONLY=name looks at one page. Run by tests/halos.py.
 const { mkdirSync } = require('node:fs')
 const { chromium } = require('playwright')
 
-const { NEXUS, PASSWORD, MACHINE, SHOTS } = process.env
+const { NEXUS, PASSWORD, MACHINE, SHOTS, ONLY } = process.env
 
 ;(async () => {
   const browser = await chromium.launch()
@@ -24,7 +24,9 @@ const { NEXUS, PASSWORD, MACHINE, SHOTS } = process.env
     await page.getByLabel('Name').fill('sam')
     await page.getByLabel('Password').fill(PASSWORD)
     await page.getByRole('button', { name: 'Sign in' }).click()
-    for (const [name, hash, heading] of [['overview', '', 'Overview'], ['machine', 'machine/' + MACHINE, null], ['engines', 'machine/' + MACHINE + '/engines', null], ['settings', 'machine/' + MACHINE + '/engines/halogen', null], ['updates', 'machine/' + MACHINE + '/updates', null], ['logs', 'machine/' + MACHINE + '/logs', null], ['status', 'machine/' + MACHINE + '/status', null], ['add', 'add', 'Add a machine'], ['library', 'library', 'Library'], ['connect', 'connect', 'Connect an app'], ['users', 'users', 'Users'], ['password', 'password', 'Your password']]) {
+    // Signed in, before going anywhere else.
+    await page.getByRole('heading', { name: 'Overview' }).waitFor()
+    for (const [name, hash, heading] of [['overview', '', 'Overview'], ['machine', 'machine/' + MACHINE, null], ['engines', 'machine/' + MACHINE + '/engines', null], ['settings', 'machine/' + MACHINE + '/engines/halogen', null], ['updates', 'machine/' + MACHINE + '/updates', null], ['logs', 'machine/' + MACHINE + '/logs', null], ['status', 'machine/' + MACHINE + '/status', null], ['add', 'add', 'Add a machine'], ['library', 'library', 'Library'], ['connect', 'connect', 'Connect an app'], ['users', 'users', 'Users'], ['password', 'password', 'Your password']].filter((p) => !ONLY || p[0] === ONLY)) {
       await page.goto(`${NEXUS}/#/${hash}`)
       await page.getByRole('heading', { level: 1, ...(heading ? { name: heading } : {}) }).waitFor()
       if (name === 'machine') await page.getByText('In use').waitFor()
@@ -39,6 +41,12 @@ const { NEXUS, PASSWORD, MACHINE, SHOTS } = process.env
       if (name === 'status') await page.getByRole('heading', { name: 'Self-test' }).waitFor()
       await look(name)
       // What only opens on a press.
+      if (name === 'library') {
+        await page.getByRole('button', { name: 'Add an SMB share' }).click()
+        await page.getByRole('dialog').waitFor()
+        await look('add-share')
+        await page.getByRole('button', { name: 'Cancel', exact: true }).click()
+      }
       if (name === 'machine') {
         await page.getByLabel('Find a model').fill('Ajax')
         await page.getByRole('button', { name: 'Download Ajax 9B' }).click()

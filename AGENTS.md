@@ -21,5 +21,5 @@ halOS Nexus is a self-hosted web app that looks after several [halOS](https://gi
 ## Try and test
 
 - `cargo build`, `(cd ui && npm ci --ignore-scripts && npm run build)`, then `HALOS_NEXUS_DATA=/tmp/nexus cargo run`.
-- `HALOS=../halOS tests/halos.py` tries it against a halOS on stand-ins. Stand-ins don't prove that something works on real machines: say what you only tried that way.
+- `HALOS=../halOS tests/halos.py` tries it against a halOS on stand-ins; with Samba installed, SMB shares too. Stand-ins don't prove that something works on real machines: say what you only tried that way.
 - `cargo fmt --all --check && cargo clippy --locked --all-targets -- -D warnings && cargo test --locked`
