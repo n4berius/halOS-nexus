@@ -354,7 +354,7 @@ pub async fn add(
     Ok(Json(shown(&app)))
 }
 
-fn machine(app: &App, id: &str) -> Answer<Machine> {
+pub fn machine(app: &App, id: &str) -> Answer<Machine> {
     match app
         .store
         .read(|s| s.machines.iter().find(|m| m.id == id).cloned())

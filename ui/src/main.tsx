@@ -7,6 +7,7 @@ import { render } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { api, onSignedOut, type Session } from './api'
 import { BringPage } from './bring'
+import { LibraryPage } from './library'
 import { AddPage, MachinePage, OverviewPage } from './machines'
 import { ConnectPage, PasswordPage, UsersPage } from './people'
 import { Dialogs, Field, Form, Loading, useGet } from './ui'
@@ -57,7 +58,7 @@ function App() {
   const admin = now.user.role === 'admin'
   const [first = '', id = '', tab = '', part = ''] = route.split('/')
   const places: [string, string][] = [
-    ...(admin ? [['', 'Overview'] as [string, string]] : []),
+    ...(admin ? [['', 'Overview'] as [string, string], ['library', 'Library'] as [string, string]] : []),
     ['connect', 'Connect an app'],
     ...(admin ? [['users', 'Users'] as [string, string]] : []),
     ['password', 'Your password'],
@@ -81,6 +82,7 @@ function App() {
           : admin && first === 'bring' ? <BringPage id={id} />
           : here === 'connect' ? <ConnectPage session={now} />
           : here === 'users' ? <UsersPage session={now} />
+          : here === 'library' ? <LibraryPage />
           : here === 'password' ? <PasswordPage />
           : <OverviewPage />}
       </main>
