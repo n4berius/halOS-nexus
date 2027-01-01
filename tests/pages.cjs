@@ -38,7 +38,7 @@ const { NEXUS, PASSWORD, MACHINE, SHOTS, ONLY } = process.env
       if (name === 'engines') await page.getByRole('link', { name: 'Settings of llama.cpp' }).waitFor()
       if (name === 'settings') await page.getByRole('button', { name: 'Save' }).waitFor()
       if (name === 'logs') await page.getByRole('link', { name: 'Download report' }).waitFor()
-      if (name === 'status') await page.getByRole('heading', { name: 'Self-test' }).waitFor()
+      if (name === 'status') await page.getByRole('heading', { name: 'Internet' }).waitFor()
       await look(name)
       // What only opens on a press.
       if (name === 'library') {

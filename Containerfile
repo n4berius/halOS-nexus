@@ -23,6 +23,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends smbclient && rm
 RUN install -d -o 10001 -g 10001 -m 700 /data
 USER 10001:10001
 VOLUME /data
-EXPOSE 8740
+EXPOSE 8740 8741
 ENV HALOS_NEXUS_PAGES=/usr/share/halos-nexus
 CMD ["halos-nexus"]

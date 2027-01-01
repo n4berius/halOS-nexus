@@ -57,6 +57,9 @@ pub struct Machine {
     pub address: String,
     /// What this machine was told Nexus is called.
     pub told: String,
+    /// It is on a network without internet: Nexus passes its downloads on. See mirror.rs.
+    #[serde(default)]
+    pub closed: bool,
 }
 
 #[derive(Clone, Default, Serialize, Deserialize)]

@@ -5,6 +5,8 @@ services:
     image: ghcr.io/n4berius/halos-nexus:latest
     ports:
       - "8740:8740"
+      # Where machines without internet get their downloads (from the version after 0.1.0).
+      - "8741:8741"
     volumes:
       - nexus:/data
     restart: unless-stopped

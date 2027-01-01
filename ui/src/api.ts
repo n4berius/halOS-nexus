@@ -16,6 +16,7 @@ export interface Status {
   gpu_busy: number | null
   temp_c: number | null
   tokens_per_s: number | null
+  closed?: boolean // Nexus passes on what it downloads
 }
 export interface Machine {
   id: string
@@ -24,6 +25,7 @@ export interface Machine {
   online: boolean
   needs_update: boolean
   busy: number
+  closed: boolean // set to a network without internet
   status: Status | null
 }
 export interface Overview { machines: number; online: number; tokens_per_s: number; watts: number; requests_today: number }
