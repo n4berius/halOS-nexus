@@ -103,6 +103,22 @@ def main():
         m = wait("the model", lambda: (x := nexus.api("GET", "/machines")[0])["status"]["state"] == "running" and x["status"]["model_name"] and x, 90)
         name = m["status"]["model_name"]
 
+        step("Models and updates are managed from Nexus")
+        check(any(j["kind"] == "model" for j in nexus.api("GET", on("jobs"))), "the download has no job")
+        seen = nexus.api("GET", on("models"))
+        other = min((m for m in seen["recommended"] if m["state"] == "available" and not m["terms"] and not m["refusals_removed"]), key=lambda m: m["download"])
+        nexus.api("POST", on("models/download"), {"catalog": other["id"]})
+        got = wait("the second model", lambda: next((m for m in nexus.api("GET", on("models"))["installed"] if m["name"] and not m["in_use"] and m["kind"] == "main"), None), 180)
+        nexus.api("DELETE", on("models/" + got["id"]))
+        check(all(m["id"] != got["id"] for m in nexus.api("GET", on("models"))["installed"]), "it wasn't deleted")
+        nexus.api("POST", on("models/check"))
+        nexus.api("POST", on("updates/check"))
+        items = [u["id"] for u in nexus.api("GET", on("updates"))["items"]]
+        check("halos" in items and "halogen" in items, f"{items}")
+        # Going back halOS brings an old halos_admin password back, so that stays on the machine.
+        nexus.api("POST", on("updates/halos/back"), expect=403)
+        nexus.api("POST", on("updates/halos/cancel"))
+
         step("Apps use it through Nexus's address, with a key of Nexus")
         key = nexus.api("POST", "/keys", {"name": "app"})["secret"]
         listed = json.loads(nexus.raw("GET", "/v1/models", headers={"Authorization": "Bearer " + key}).read())

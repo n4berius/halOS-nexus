@@ -53,7 +53,7 @@ function App() {
   if (!now) return <main class="narrow"><Loading error={error} /></main>
   if (!now.user) return <Gate setup={now.setup} done={reload} />
   const admin = now.user.role === 'admin'
-  const [first = '', id = ''] = route.split('/')
+  const [first = '', id = '', tab = ''] = route.split('/')
   const places: [string, string][] = [
     ...(admin ? [['', 'Overview'] as [string, string]] : []),
     ['connect', 'Connect an app'],
@@ -74,7 +74,7 @@ function App() {
         </div>
       </nav>
       <main>
-        {admin && first === 'machine' ? <MachinePage id={id} />
+        {admin && first === 'machine' ? <MachinePage id={id} tab={tab} />
           : admin && first === 'add' ? <AddPage />
           : admin && first === 'bring' ? <BringPage id={id} />
           : here === 'connect' ? <ConnectPage session={now} />

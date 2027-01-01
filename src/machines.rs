@@ -7,7 +7,7 @@ use std::time::Duration;
 use anyhow::{Context, Result};
 use axum::Json;
 use axum::body::Bytes;
-use axum::extract::{Path, State};
+use axum::extract::{Path, RawQuery, State};
 use axum::http::{HeaderMap, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use serde::{Deserialize, Serialize};
@@ -422,7 +422,18 @@ fn allowed(method: &Method, path: &str) -> bool {
     parts.iter().all(plain)
         && matches!(
             (method.as_str(), parts.as_slice()),
-            ("GET", ["models"]) | ("POST", ["engines", _, "use" | "start" | "stop" | "restart"])
+            ("GET", ["models" | "jobs" | "updates"] | ["models", "terms"])
+                | (
+                    "POST",
+                    ["engines", _, "use" | "start" | "stop" | "restart"]
+                        | ["models", "download" | "accept" | "check"]
+                        | ["models", _, "update" | "back"]
+                        | ["jobs", _, "pause" | "resume" | "cancel"]
+                        | ["updates", "check"]
+                        | ["updates", _, "install" | "back" | "cancel"]
+                        | ["system", "power"]
+                )
+                | ("DELETE", ["models", _])
         )
 }
 
@@ -431,6 +442,7 @@ pub async fn command(
     _: Admin,
     Path((id, path)): Path<(String, String)>,
     method: Method,
+    RawQuery(query): RawQuery,
     body: Bytes,
 ) -> Answer<Response> {
     let m = machine(&app, &id)?;
@@ -444,7 +456,14 @@ pub async fn command(
         return refuse(StatusCode::PAYLOAD_TOO_LARGE, "That is too much to send.");
     }
     let mut ask = client(&app, &id)?
-        .request(method.clone(), format!("{}/api/{path}", base(&m.address)))
+        .request(
+            method.clone(),
+            // Only the terms of a model are asked for with a question.
+            match query.filter(|_| path == "models/terms") {
+                Some(q) => format!("{}/api/{path}?{q}", base(&m.address)),
+                None => format!("{}/api/{path}", base(&m.address)),
+            },
+        )
         .timeout(Duration::from_secs(60));
     if method != Method::GET {
         ask = ask
@@ -492,6 +511,8 @@ mod tests {
     fn only_what_is_listed_is_asked_of_a_machine() {
         assert!(allowed(&Method::GET, "models"));
         assert!(allowed(&Method::POST, "engines/halogen/use"));
+        assert!(allowed(&Method::POST, "updates/halos/install"));
+        assert!(allowed(&Method::DELETE, "models/abc"));
         for (method, path) in [
             (Method::GET, "ssh"),
             (Method::POST, "engines/../use"),

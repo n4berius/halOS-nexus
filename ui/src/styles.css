@@ -66,6 +66,7 @@ dialog::backdrop { background: #0007; }
 .err { color: var(--er); }
 .note { background: var(--acs); border-radius: var(--radius); padding: 10px 14px; }
 .note.wa { background: var(--wab); color: var(--wa); }
+.note.er { background: var(--erb); color: var(--er); }
 
 .stats { display: flex; flex-wrap: wrap; gap: 14px 48px; border-bottom: 1px solid var(--ln); padding-bottom: 18px; }
 .stats b { display: block; font-size: 24px; font-variant-numeric: tabular-nums; }
@@ -105,3 +106,12 @@ a.card:hover { border-color: var(--ctl); }
 .pick { display: flex; flex-direction: row; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--ln); }
 .pick input { width: auto; min-height: 0; margin-top: 3px; flex: none; }
 .pick span.break { display: flex; flex-direction: column; min-width: 0; }
+.tabs { display: flex; gap: 4px; overflow-x: auto; border-bottom: 1px solid var(--ln); }
+.tabs a { padding: 8px 12px; color: var(--mut); text-decoration: none; white-space: nowrap; }
+.tabs a[aria-current] { color: var(--ink); font-weight: 700; border-bottom: 2px solid var(--ac); }
+.rows .fill { display: flex; flex-direction: column; min-width: 160px; flex: 1; }
+.rows .bar { width: 100%; margin-top: 6px; }
+.acts.start { justify-content: flex-start; align-items: center; }
+.acts .fill { flex: 1; min-width: 200px; }
+.terms { max-height: 40vh; overflow: auto; white-space: pre-wrap; font-size: 12px; }
+.bar i { display: block; height: 100%; }

@@ -47,14 +47,14 @@ export function Dialogs() {
 }
 
 /** A button that waits for its action, and says what went wrong. */
-export function Btn(p: { run: () => Promise<unknown>; kind?: 'p' | 'd'; label?: string; children: ComponentChildren }) {
+export function Btn(p: { run: () => Promise<unknown>; kind?: 'p' | 'd'; label?: string; busy?: string; children: ComponentChildren }) {
   const [busy, setBusy] = useState(false)
   const click = async () => {
     setBusy(true)
     try { await p.run() } catch (e) { tell((e as Error).message) }
     setBusy(false)
   }
-  return <button type="button" class={'b ' + (p.kind ?? '')} disabled={busy} aria-label={p.label} onClick={click}>{p.children}</button>
+  return <button type="button" class={'b ' + (p.kind ?? '')} disabled={busy} aria-label={p.label} onClick={click}>{busy && p.busy ? p.busy + '…' : p.children}</button>
 }
 
 export function Form(p: { ok: string; run: () => Promise<unknown>; children: ComponentChildren }) {

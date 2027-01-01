@@ -29,9 +29,52 @@ export interface Machine {
 export interface Overview { machines: number; online: number; tokens_per_s: number; watts: number; requests_today: number }
 export interface Key { id: string; name: string; owner: string; hint: string; created: number; last_used: number | null; requests: number }
 export interface User { name: string; role: 'admin' | 'user'; created: number }
-export interface Models {
-  installed: { id: string; name: string; kind: string; size: number; engine: string | null; in_use: boolean }[]
+export interface InstalledModel {
+  id: string
+  name: string
+  repo: string
+  kind: string
+  size: number
+  engine: string | null
+  in_use: boolean
+  cant_run?: string | null
+  update: { download: number } | null // a newer version
+  updating: boolean
+  previous: number | null // bytes of the version before an update, which it can go back to
+  refusals_removed: boolean
+  accepted: { by: string } | null
 }
+export interface CatalogModel {
+  id: string
+  name: string
+  repo: string
+  engine: string
+  download: number
+  state: 'available' | 'downloading' | 'installed' | 'in_use'
+  refusals_removed: boolean
+  terms: string | null // its maker's terms aren't accepted yet
+}
+export interface Models {
+  recommended: CatalogModel[]
+  installed: InstalledModel[]
+  disk: { free: number }
+}
+export interface Job { id: string; kind: string; title: string; state: 'running' | 'paused' | 'done' | 'failed' | 'cancelled'; done: number; total: number; message: string; copy?: boolean }
+export interface Update {
+  id: string // "halos" or an engine's id
+  name: string
+  version: string
+  available: string | null
+  downloaded: string | null // waits for a restart
+  previous: string | null
+  patch: boolean
+  notes_url: string
+  restart_at: number | null
+  busy: boolean
+  message: string
+  uninstalled?: boolean
+}
+export interface Updates { live: boolean; checked: number | null; items: Update[] }
 
 let signedOut = () => {}
 export const onSignedOut = (f: () => void) => { signedOut = f }

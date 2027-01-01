@@ -1,6 +1,7 @@
 // The overview, one machine, and adding one.
 import { useState } from 'preact/hooks'
-import { api, type Machine, type Models, type Overview } from './api'
+import { api, type Machine, type Overview } from './api'
+import { ModelsTab, UpdatesTab } from './manage'
 import { ask, Btn, Field, Form, Loading, tell, useGet } from './ui'
 
 const STATES: Record<string, string> = { running: 'Working', asleep: 'Asleep', starting: 'Starting', installing: 'Installing', stopped: 'Stopped', failed: 'Failed', not_set_up: 'Not set up' }
@@ -103,46 +104,54 @@ export function AddPage() {
           <Field label="Address of the machine" value={address} set={setAddress} placeholder="halos.local" />
           <Field label="Code it shows" value={code} set={setCode} />
         </Form>
-        <p class="mut sm">Nexus can then change the model there. Either side can disconnect.</p>
+        <p class="mut sm">Nexus can then manage its models and updates. Either side can disconnect.</p>
       </section>
     </>
   )
 }
 
-export function MachinePage({ id }: { id: string }) {
+const TABS = [['models', 'Models'], ['updates', 'Updates'], ['status', 'Status']]
+
+export function MachinePage({ id, tab }: { id: string; tab: string }) {
   const { data: machines, error } = useGet<Machine[]>('/machines', 3000)
   const m = machines?.find((x) => x.id === id)
   if (!machines) return <Loading error={error} />
   if (!m) return <p>That machine isn’t connected. <a href="#/">Back to Overview</a></p>
   const s = m.status
+  // One that doesn't answer has nothing to show but where it is looked for.
+  const here = !m.online ? 'status' : TABS.some(([t]) => t === tab) ? tab : 'models'
   return (
     <>
       <div class="head"><h1 class="break">{m.name}</h1><State m={m} /></div>
-      {machines[0].id === m.id && m.online && <p><a href={'#/bring/' + m.id}>Copy its users and API keys into Nexus</a></p>}
       {!m.online && <p class="note wa">It doesn’t answer. If your router gave it a new address, type it below.</p>}
       {m.online && s && !s.shared && <p class="note wa">Its halOS is older and doesn’t know Nexus: while it is connected, even halos_admin has no chat there. Update halOS on it.</p>}
-      <section>
-        <div class="card" style={{ maxWidth: '520px' }}>
-          <div class="break">{s?.model_name || 'No model yet'}{s?.engine && <span class="mut"> · {s.engine}</span>}</div>
-          <Readings m={m} />
-          <div class="mut sm">{[m.address, s?.version && 'halOS ' + s.version, m.busy ? m.busy + ' requests now' : ''].filter(Boolean).join(' · ')}</div>
-        </div>
-      </section>
-      {m.online && <Engine m={m} />}
-      <section>
-        <h2>Address</h2>
-        <Address m={m} />
-      </section>
-      <section>
-        <h2>Disconnect</h2>
-        <p class="mut">The machine’s own users and API keys work again.</p>
-        <div><Btn kind="d" run={async () => {
-          if (!(await ask(`Disconnect ${m.name}?`, 'Disconnect'))) return
-          const r = await api<{ told: boolean }>('DELETE', '/machines/' + m.id)
-          if (!r.told) tell(`${m.name} didn’t confirm. On its own page, under Settings, Other machines, press Disconnect.`)
-          location.hash = '#/'
-        }}>Disconnect</Btn></div>
-      </section>
+      {m.online && <nav class="tabs" aria-label={'Parts of ' + m.name}>
+        {TABS.map(([t, label]) => <a key={t} href={`#/machine/${m.id}/${t}`} aria-current={t === here ? 'page' : undefined}>{label}</a>)}
+      </nav>}
+      {here === 'models' ? <ModelsTab key={m.id} m={m} /> : here === 'updates' ? <UpdatesTab key={m.id} m={m} /> : <>
+        <section>
+          <div class="card" style={{ maxWidth: '520px' }}>
+            <div class="break">{s?.model_name || 'No model yet'}{s?.engine && <span class="mut"> · {s.engine}</span>}</div>
+            <Readings m={m} />
+            <div class="mut sm">{[m.address, s?.version && 'halOS ' + s.version, m.busy ? m.busy + ' requests now' : ''].filter(Boolean).join(' · ')}</div>
+          </div>
+          {machines[0].id === m.id && m.online && <p><a href={'#/bring/' + m.id}>Copy its users and API keys into Nexus</a></p>}
+        </section>
+        <section>
+          <h2>Address</h2>
+          <Address m={m} />
+        </section>
+        <section>
+          <h2>Disconnect</h2>
+          <p class="mut">The machine’s own users and API keys work again.</p>
+          <div><Btn kind="d" run={async () => {
+            if (!(await ask(`Disconnect ${m.name}?`, 'Disconnect'))) return
+            const r = await api<{ told: boolean }>('DELETE', '/machines/' + m.id)
+            if (!r.told) tell(`${m.name} didn’t confirm. On its own page, under Settings, Other machines, press Disconnect.`)
+            location.hash = '#/'
+          }}>Disconnect</Btn></div>
+        </section>
+      </>}
     </>
   )
 }
@@ -153,34 +162,5 @@ function Address({ m }: { m: Machine }) {
     <Form ok="Change address" run={() => api('PUT', '/machines/' + m.id, { address })}>
       <Field label="Address of the machine" value={address} set={setAddress} />
     </Form>
-  )
-}
-
-/** The machine's models and engine, as it tells them. */
-function Engine({ m }: { m: Machine }) {
-  const on = (path: string) => `/machines/${m.id}/do/${path}`
-  const { data, error, reload } = useGet<Models>(on('models'), 5000)
-  const engine = m.status?.engine
-  const stopped = m.status?.state === 'stopped' || m.status?.state === 'failed'
-  const models = data?.installed?.filter((x) => x.kind === 'main') ?? []
-  return (
-    <section>
-      <h2>Models on it</h2>
-      {!data ? <Loading error={error} /> : !models.length ? <p class="mut">None yet. Download one on the machine’s own page, under Models.</p> : (
-        <div class="rows">
-          {models.map((x) => (
-            <div key={x.id}>
-              <span class="fill">{x.name} <span class="mut sm">{(x.size / 1e9).toFixed(1)} GB</span></span>
-              {x.in_use ? <span class="chip ok">Chosen</span> : x.engine && <Btn label={'Use ' + x.name} run={async () => { await api('POST', on(`engines/${x.engine}/use`), { model: x.id }); await reload() }}>Use</Btn>}
-            </div>
-          ))}
-        </div>
-      )}
-      {engine && <div>
-        {stopped
-          ? <Btn run={() => api('POST', on(`engines/${engine}/start`))}>Start the engine</Btn>
-          : <Btn run={async () => { if (await ask(`Stop the engine on ${m.name}? Requests to it will fail.`, 'Stop')) await api('POST', on(`engines/${engine}/stop`)) }}>Stop the engine</Btn>}
-      </div>}
-    </section>
   )
 }
