@@ -17,7 +17,23 @@ Not yet: limits, copying users and keys to the machines, outside providers, rout
 
 A machine needs a halOS that knows Nexus, which isn't released yet. An older halOS doesn’t show that it is managed, and has no chat even for `halos_admin` while connected.
 
-## Try it
+## Install it
+
+**No image is published yet.** Once one is:
+
+- **With Portainer,** without a terminal: choose **Stacks**, **Add stack**, paste [compose.image.yaml](compose.image.yaml) and press **Deploy**. The setup code is in the container's log: **Containers**, then the log button beside Nexus.
+- **With Docker:**
+  ```
+  docker run -d --name halos-nexus --restart unless-stopped -p 8740:8740 -v nexus:/data --read-only --cap-drop ALL --security-opt no-new-privileges ghcr.io/n4berius/halos-nexus:latest
+  docker logs halos-nexus
+  ```
+- **With Podman:** the same two commands, with `podman` for `docker`. For Nexus to start again after a restart of the computer, also turn on `podman-restart.service`.
+
+- **In LXC,** install Docker or Podman inside the container and use the lines above.
+
+Then open `http://<this computer>:8740` and make the admin account with the setup code from the log.
+
+## Build it yourself
 
 ```
 git clone https://github.com/n4berius/halOS-nexus

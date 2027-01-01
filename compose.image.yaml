@@ -1,0 +1,15 @@
+# halOS Nexus from its published image: paste this into Portainer (Stacks, Add stack), or save it
+# and run "docker compose -f compose.image.yaml up -d".
+services:
+  nexus:
+    image: ghcr.io/n4berius/halos-nexus:latest
+    ports:
+      - "8740:8740"
+    volumes:
+      - nexus:/data
+    restart: unless-stopped
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+volumes:
+  nexus:
