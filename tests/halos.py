@@ -101,10 +101,10 @@ def main():
         check(ask(nexus, "/v1/chat/completions", name, "nex_wrong")[0] == 401, "a wrong key got through")
         check(nexus.api("GET", "/overview")["requests_today"] >= 2, "requests aren't counted")
 
-        step("The machine still serves its own apps")
+        step("The machine's own keys are off while Nexus manages it")
         own = box.api("POST", "/keys", {"name": "app", "kind": "user"})["secret"]
         status, _, text = ask(box, "/v1/chat/completions", name, own)
-        check(status == 200, f"{status} {text}")
+        check(status == 403 and "halOS Nexus" in text, f"{status} {text}")
 
         step("A user sees only their own keys, and no machines")
         nexus.api("POST", "/users", {"name": "kim", "password": PASSWORD, "role": "user"})
@@ -138,6 +138,8 @@ def main():
         check(gone["told"], f"{gone}")
         check(box.api("GET", "/pool")["nexus"] is None, "the machine still says it is connected")
         check(ask(nexus, "/v1/chat/completions", name, key)[0] == 404, "Nexus still sends to it")
+        status, _, text = ask(box, "/v1/chat/completions", name, own)
+        check(status == 200, f"its own keys again: {status} {text}")
         print("passed")
     except Failed as e:
         for r in runs:

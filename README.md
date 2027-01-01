@@ -6,7 +6,7 @@ It is at the very start, not released yet, and has only been tried against stand
 
 ## What it does
 
-- **Connects machines** with an address and a six-digit code. They keep working on their own, and either side can disconnect.
+- **Connects machines** with an address and a six-digit code. Either side can disconnect. While connected, only `halos_admin` can sign in on a machine, its own API keys are off, and everything goes through Nexus. Nothing on it is deleted.
 - **Shows them:** what runs on each, memory, graphics, speed, power and temperature.
 - **Changes the model** on a machine, and stops or starts its engine.
 - **Gives apps one address.** A request goes to a machine that runs the model it asks for, and a conversation stays on the machine that had it.
@@ -14,7 +14,7 @@ It is at the very start, not released yet, and has only been tried against stand
 
 Not yet: limits, copying users and keys to the machines, outside providers, routing rules, MCP and knowledge.
 
-A machine needs a halOS that knows Nexus, which isn't released yet. With an older halOS, its own chat and apps are off while it is connected.
+A machine needs a halOS that knows Nexus, which isn't released yet. An older halOS doesn’t show that it is managed, and has no chat even for `halos_admin` while connected.
 
 ## Try it
 

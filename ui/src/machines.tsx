@@ -87,11 +87,19 @@ export function AddPage() {
       <div class="head"><h1>Add a machine</h1></div>
       <section>
         <p>On the halOS machine, open <b>Settings</b>, <b>Other machines</b>, and choose <b>Join another halOS</b>. It shows its address and a code.</p>
+        <div class="note wa">
+          <p><b>Before you connect it.</b> From then on the machine is managed here:</p>
+          <ul>
+            <li>Only halos_admin can still sign in on it. Other people and their paired apps are signed out.</li>
+            <li>Its own API keys stop working. Programs use Nexus’s address, with a key made here. Nexus passes on chat, completions, embeddings and reranking, not pictures, speech or music yet.</li>
+            <li>Its users, keys, limits, chats and memories are set aside, not deleted. They come back when you disconnect it.</li>
+          </ul>
+        </div>
         <Form ok="Connect" run={async () => { await api('POST', '/machines', { address, code }); location.hash = '#/' }}>
           <Field label="Address of the machine" value={address} set={setAddress} placeholder="halos.local" />
           <Field label="Code it shows" value={code} set={setCode} />
         </Form>
-        <p class="mut sm">Nexus can then change the model there. The machine’s own users, keys and chats stay as they are, and either side can disconnect.</p>
+        <p class="mut sm">Nexus can then change the model there. Either side can disconnect.</p>
       </section>
     </>
   )
@@ -107,7 +115,7 @@ export function MachinePage({ id }: { id: string }) {
     <>
       <div class="head"><h1 class="break">{m.name}</h1><State m={m} /></div>
       {!m.online && <p class="note wa">It doesn’t answer. If your router gave it a new address, type it below.</p>}
-      {m.online && s && !s.shared && <p class="note wa">While it is connected, this machine’s own chat and apps are off, because its halOS is older. Update halOS on it.</p>}
+      {m.online && s && !s.shared && <p class="note wa">Its halOS is older and doesn’t know Nexus: while it is connected, even halos_admin has no chat there. Update halOS on it.</p>}
       <section>
         <div class="card" style={{ maxWidth: '520px' }}>
           <div class="break">{s?.model_name || 'No model yet'}{s?.engine && <span class="mut"> · {s.engine}</span>}</div>
@@ -122,7 +130,7 @@ export function MachinePage({ id }: { id: string }) {
       </section>
       <section>
         <h2>Disconnect</h2>
-        <p class="mut">The machine goes on working by itself.</p>
+        <p class="mut">The machine’s own users and API keys work again.</p>
         <div><Btn kind="d" run={async () => {
           if (!(await ask(`Disconnect ${m.name}?`, 'Disconnect'))) return
           const r = await api<{ told: boolean }>('DELETE', '/machines/' + m.id)
