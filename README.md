@@ -16,11 +16,11 @@ It is at the very start, not released yet, and has only been tried against stand
 
 Not yet: limits, copying users and keys to the machines, outside providers, routing rules, MCP and knowledge.
 
-A machine needs a halOS that knows Nexus, which isn't released yet. An older halOS doesn’t show that it is managed, and has no chat even for `halos_admin` while connected.
+A machine needs halOS 0.3.9 or newer, and 0.3.10 to take models from the library. An older halOS doesn’t show that it is managed, and has no chat even for `halos_admin` while connected.
 
 ## Install it
 
-**No image is published yet.** Once one is:
+Version 0.1.0 is published. It does not have the library of models yet: that comes with the next one.
 
 - **With Portainer,** without a terminal: choose **Stacks**, **Add stack**, paste [compose.image.yaml](compose.image.yaml) and press **Deploy**. The setup code is in the container's log: **Containers**, then the log button beside Nexus.
 - **With Docker:**
