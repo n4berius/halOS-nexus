@@ -102,3 +102,6 @@ a.card:hover { border-color: var(--ctl); }
   .links.open { display: flex; margin-top: 10px; }
   main { padding: 16px 14px 40px; }
 }
+.pick { display: flex; flex-direction: row; gap: 10px; align-items: flex-start; padding: 10px 0; border-bottom: 1px solid var(--ln); }
+.pick input { width: auto; min-height: 0; margin-top: 3px; flex: none; }
+.pick span.break { display: flex; flex-direction: column; min-width: 0; }

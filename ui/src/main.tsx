@@ -6,6 +6,7 @@ import './styles.css'
 import { render } from 'preact'
 import { useEffect, useState } from 'preact/hooks'
 import { api, onSignedOut, type Session } from './api'
+import { BringPage } from './bring'
 import { AddPage, MachinePage, OverviewPage } from './machines'
 import { ConnectPage, PasswordPage, UsersPage } from './people'
 import { Dialogs, Field, Form, Loading, useGet } from './ui'
@@ -59,7 +60,7 @@ function App() {
     ...(admin ? [['users', 'Users'] as [string, string]] : []),
     ['password', 'Your password'],
   ]
-  const here = first === 'machine' || first === 'add' ? '' : places.some(([p]) => p === first) ? first : places[0][0]
+  const here = first === 'machine' || first === 'add' || first === 'bring' ? '' : places.some(([p]) => p === first) ? first : places[0][0]
   return (
     <div class="app">
       <nav class="nav" aria-label="Main">
@@ -75,6 +76,7 @@ function App() {
       <main>
         {admin && first === 'machine' ? <MachinePage id={id} />
           : admin && first === 'add' ? <AddPage />
+          : admin && first === 'bring' ? <BringPage id={id} />
           : here === 'connect' ? <ConnectPage session={now} />
           : here === 'users' ? <UsersPage session={now} />
           : here === 'password' ? <PasswordPage />

@@ -147,7 +147,7 @@ fn tidy_name(name: &str) -> String {
         .collect()
 }
 
-async fn small(mut r: reqwest::Response) -> Result<Vec<u8>> {
+pub async fn small(mut r: reqwest::Response) -> Result<Vec<u8>> {
     let mut all = Vec::new();
     while let Some(part) = r.chunk().await? {
         anyhow::ensure!(

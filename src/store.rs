@@ -40,6 +40,9 @@ pub struct Key {
     /// SHA-256 of the key. The key itself is not kept.
     pub hash: String,
     pub created: u64,
+    /// When it stops working. None is never. Only keys brought from a machine have one.
+    #[serde(default)]
+    pub expires: Option<u64>,
     #[serde(default)]
     pub last_used: Option<u64>,
     #[serde(default)]

@@ -92,10 +92,14 @@ export function AddPage() {
           <ul>
             <li>Only halos_admin can still sign in on it. Other people and their paired apps are signed out.</li>
             <li>Its own API keys stop working. Programs use Nexus’s address, with a key made here. Nexus passes on chat, completions, embeddings and reranking, not pictures, speech or music yet.</li>
-            <li>Its users, keys, limits, chats and memories are set aside, not deleted. They come back when you disconnect it.</li>
+            <li>Its users, keys, limits, chats and memories are set aside, not deleted. They work again when you disconnect it. From your first machine, you can then copy users and keys into Nexus.</li>
           </ul>
         </div>
-        <Form ok="Connect" run={async () => { await api('POST', '/machines', { address, code }); location.hash = '#/' }}>
+        <Form ok="Connect" run={async () => {
+          const all = await api<Machine[]>('POST', '/machines', { address, code })
+          // The first one can hand over its users and keys.
+          location.hash = all.length === 1 ? '#/bring/' + all[0].id : '#/'
+        }}>
           <Field label="Address of the machine" value={address} set={setAddress} placeholder="halos.local" />
           <Field label="Code it shows" value={code} set={setCode} />
         </Form>
@@ -114,6 +118,7 @@ export function MachinePage({ id }: { id: string }) {
   return (
     <>
       <div class="head"><h1 class="break">{m.name}</h1><State m={m} /></div>
+      {machines[0].id === m.id && m.online && <p><a href={'#/bring/' + m.id}>Copy its users and API keys into Nexus</a></p>}
       {!m.online && <p class="note wa">It doesn’t answer. If your router gave it a new address, type it below.</p>}
       {m.online && s && !s.shared && <p class="note wa">Its halOS is older and doesn’t know Nexus: while it is connected, even halos_admin has no chat there. Update halOS on it.</p>}
       <section>

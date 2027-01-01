@@ -50,6 +50,12 @@ def main():
         machine.start()
         box = Client(machine.base)
         box.api("POST", "/setup", {"password": PASSWORD})
+        # What was on the machine before: somebody, their key, and one of the admin's.
+        box.api("POST", "/users", {"name": "lee", "password": PASSWORD, "role": "user"})
+        lee = Client(machine.base)
+        lee.api("POST", "/login", {"name": "lee", "password": PASSWORD})
+        lees = lee.api("POST", "/keys", {"name": "lee's editor", "kind": "user"})["secret"]
+        old = box.api("POST", "/keys", {"name": "old program", "kind": "user"})["secret"]
         nexus = Nexus(f"http://127.0.0.1:{port}")
         wait("Nexus", lambda: up(nexus), 30)
 
@@ -77,6 +83,15 @@ def main():
         check(box.api("GET", "/pool")["nexus"], "the machine doesn't say it is connected")
         id_ = shown[0]["id"]
 
+        step("The first machine hands over users and keys, which keep working")
+        bring = f"/machines/{id_}/bring"
+        found = nexus.api("GET", bring)
+        check([u["name"] for u in found["users"]] == ["lee"] and found["users"][0]["pick"], f"{found}")
+        check(all("hash" not in x and "salt" not in x for x in found["users"] + found["keys"]), "the page gets hashes")
+        taken = nexus.api("POST", bring, {"users": ["lee"], "keys": [k["id"] for k in found["keys"]]})
+        check(taken == {"users": 1, "keys": 2}, f"{taken}")
+        Nexus(nexus.base).api("POST", "/login", {"name": "lee", "password": PASSWORD})
+
         step("Start a model on it from Nexus")
         on = lambda path: f"/machines/{id_}/do/{path}"
         nexus.api("GET", on("ssh"), expect=404)
@@ -100,6 +115,8 @@ def main():
         check(status == 404 and name in text, f"{status} {text}")
         check(ask(nexus, "/v1/chat/completions", name, "nex_wrong")[0] == 401, "a wrong key got through")
         check(nexus.api("GET", "/overview")["requests_today"] >= 2, "requests aren't counted")
+        for theirs_ in (old, lees):
+            check(ask(nexus, "/v1/chat/completions", name, theirs_)[0] == 200, "a key from the machine doesn't work")
 
         step("The machine's own keys are off while Nexus manages it")
         own = box.api("POST", "/keys", {"name": "app", "kind": "user"})["secret"]
@@ -115,7 +132,7 @@ def main():
         for method, path in (("GET", "/machines"), ("GET", "/users"), ("GET", "/overview"), ("GET", on("models"))):
             kim.api(method, path, expect=403)
         theirs = kim.api("POST", "/keys", {"name": "kim's"})["secret"]
-        one = nexus.api("GET", "/keys")[0]["id"]
+        one = next(k["id"] for k in nexus.api("GET", "/keys") if k["name"] == "app")
         kim.api("DELETE", f"/keys/{one}")
         check(ask(nexus, "/v1/chat/completions", name, key)[0] == 200, "Kim deleted another's key")
         nexus.api("DELETE", "/users/kim")

@@ -22,8 +22,8 @@ use crate::{Answer, App, Fail, Shared, refuse};
 const COOKIE: &str = "nexus_session";
 const SESSION: Duration = Duration::from_secs(30 * 86400);
 const SHORTEST: usize = 8;
-const MOST_USERS: usize = 200;
-const MOST_KEYS: usize = 50;
+pub const MOST_USERS: usize = 200;
+pub const MOST_KEYS: usize = 50;
 /// Wrong passwords of one address, and of all, within `TRIES_FOR`.
 const TRIES: (u32, u32) = (10, 100);
 const TRIES_FOR: Duration = Duration::from_secs(10 * 60);
@@ -357,7 +357,7 @@ pub async fn keys(State(app): State<Shared>, me: Someone) -> Json<Value> {
             .filter(|k| me.role == Role::Admin || k.owner == me.name)
             .map(|k| {
                 json!({ "id": k.id, "name": k.name, "owner": k.owner, "hint": k.hint,
-                        "created": k.created, "last_used": k.last_used, "requests": k.requests })
+                        "created": k.created, "expires": k.expires, "last_used": k.last_used, "requests": k.requests })
             })
             .collect()
     }))
@@ -385,6 +385,7 @@ pub async fn add_key(
         hint: secret[secret.len() - 4..].into(),
         hash: sha(&secret),
         created: now(),
+        expires: None,
         last_used: None,
         requests: 0,
     };
@@ -425,7 +426,11 @@ pub fn key_of(app: &Arc<App>, headers: &HeaderMap) -> Option<String> {
     app.store.read(|s| {
         s.keys
             .iter()
-            .find(|k| k.hash == hash && s.users.contains_key(&k.owner))
+            .find(|k| {
+                k.hash == hash
+                    && k.expires.is_none_or(|t| t > now())
+                    && s.users.contains_key(&k.owner)
+            })
             .map(|k| k.id.clone())
     })
 }

@@ -1,6 +1,7 @@
 //! halOS Nexus: one web page and one model address for several halOS machines.
 
 mod auth;
+mod bring;
 mod code;
 mod machines;
 mod proxy;
@@ -119,6 +120,7 @@ fn routes(app: Shared, pages: PathBuf) -> Router {
             put(machines::change).delete(machines::remove),
         )
         .route("/machines/{id}/do/{*path}", any(machines::command))
+        .route("/machines/{id}/bring", get(bring::look).post(bring::take))
         .fallback(async || StatusCode::NOT_FOUND)
         .layer(middleware::from_fn(own_page));
     let mut all = Router::new()

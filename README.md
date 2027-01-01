@@ -11,6 +11,7 @@ It is at the very start, not released yet, and has only been tried against stand
 - **Changes the model** on a machine, and stops or starts its engine.
 - **Gives apps one address.** A request goes to a machine that runs the model it asks for, and a conversation stays on the machine that had it.
 - **Users and keys** of its own. Each user sees only their own keys.
+- **Takes over from your first machine,** if you want: its users keep their password and programs keep their key. Not copied: limits, prices, chats, memories, and people who sign in with a code or passkey.
 
 Not yet: limits, copying users and keys to the machines, outside providers, routing rules, MCP and knowledge.
 
