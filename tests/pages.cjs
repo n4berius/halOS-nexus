@@ -29,7 +29,10 @@ const { NEXUS, PASSWORD, MACHINE, SHOTS } = process.env
       await page.getByRole('heading', { level: 1, ...(heading ? { name: heading } : {}) }).waitFor()
       if (name === 'machine') await page.getByText('In use').waitFor()
       if (name === 'updates') await page.getByRole('heading', { name: 'Engines' }).waitFor()
-      if (name === 'overview') await page.getByRole('heading', { name: 'Machines' }).waitFor()
+      if (name === 'overview') {
+        await page.getByRole('heading', { name: 'Machines' }).waitFor()
+        await page.getByText(/^\d+ alerts?$/).first().waitFor()
+      }
       if (name === 'engines') await page.getByRole('link', { name: 'Settings of llama.cpp' }).waitFor()
       if (name === 'settings') await page.getByRole('button', { name: 'Save' }).waitFor()
       if (name === 'logs') await page.getByRole('link', { name: 'Download report' }).waitFor()

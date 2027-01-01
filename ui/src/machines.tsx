@@ -68,7 +68,7 @@ export function OverviewPage() {
             <div class="cards">
               {machines.map((m) => (
                 <a key={m.id} class="card" href={'#/machine/' + m.id}>
-                  <div class="top"><b>{m.name}</b><State m={m} /></div>
+                  <div class="top"><b>{m.name}</b><span class="chips">{m.online && <AlertCount m={m} />}<State m={m} /></span></div>
                   <div class="mut break">{m.status?.model_name || 'No model yet'}</div>
                   <Readings m={m} />
                 </a>
