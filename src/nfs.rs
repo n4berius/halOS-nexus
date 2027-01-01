@@ -160,13 +160,9 @@ impl Folder {
     pub async fn list(&mut self) -> Result<HashMap<String, u64>> {
         let mut files = HashMap::new();
         let mut folders = vec![(String::new(), self.conn.root_nfs_fh3())];
-        let mut seen = 0;
+        // Every folder found, waiting or not: a server can't pile them up.
+        let mut found = 1;
         while let Some((path, dir)) = folders.pop() {
-            seen += 1;
-            ensure!(
-                seen <= MOST_FOLDERS,
-                "it holds too many folders. Name one that holds only models"
-            );
             let mut cookie = nfs3::cookie3::default();
             let mut cookieverf = nfs3::cookieverf3::default();
             loop {
@@ -181,7 +177,11 @@ impl Folder {
                 cookieverf = page.cookieverf;
                 let eof = page.reply.eof;
                 let entries = page.reply.entries.into_inner();
-                ensure!(eof || !entries.is_empty(), "it couldn't be read");
+                // A page that doesn't go further would be asked for again without end.
+                ensure!(
+                    eof || entries.last().is_some_and(|e| e.cookie != cookie),
+                    "it couldn't be read"
+                );
                 for e in entries {
                     cookie = e.cookie;
                     let Ok(name) = std::str::from_utf8(&e.name.0) else {
@@ -209,7 +209,14 @@ impl Folder {
                         }
                     };
                     match attrs.type_ {
-                        ftype3::NF3DIR if at.len() <= 500 => folders.push((at, fh)),
+                        ftype3::NF3DIR if at.len() <= 500 => {
+                            found += 1;
+                            ensure!(
+                                found <= MOST_FOLDERS,
+                                "it holds too many folders. Name one that holds only models"
+                            );
+                            folders.push((at, fh));
+                        }
                         ftype3::NF3REG => {
                             files.insert(at, attrs.size);
                             ensure!(
