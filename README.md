@@ -37,7 +37,7 @@ On a phone:
 
 Not yet: limits, copying users and keys to the machines, outside providers, routing rules, MCP and knowledge.
 
-A machine needs halOS 0.3.9 or newer, 0.3.10 to take models from the library, and 0.3.11 to go without internet. Update it to that before you take its internet away. An older halOS doesn’t show that it is managed, and has no chat even for `halos_admin` while connected.
+A machine needs halOS 0.3.9 or newer, and 0.4.0 to take models from the library or to go without internet. Update it to that before you take its internet away. An older halOS doesn’t show that it is managed, and has no chat even for `halos_admin` while connected.
 
 ## Install it
 
