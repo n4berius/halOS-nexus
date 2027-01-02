@@ -18,6 +18,12 @@ halOS Nexus is a self-hosted web app that looks after several [halOS](https://gi
 - Don't publish images or releases unless the maintainer asked for that one. Signing keys are the maintainer's alone.
 - Commit messages follow [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/).
 
+## Version numbers
+
+A version is `A.B.C`, and each part is a single digit, 0 to 9: never two digits. Counting carries over: after `0.3.9` comes `0.4.0`, and after `0.9.9` comes `1.0.0`.
+
+halOS, halOS Desktop and halOS Nexus each have their own number. Versions already released keep theirs. The number is in `Cargo.toml` and `ui/package.json`, and in their lock files. A test refuses a part with two digits.
+
 ## Try and test
 
 - `cargo build`, `(cd ui && npm ci --ignore-scripts && npm run build)`, then `HALOS_NEXUS_DATA=/tmp/nexus cargo run`.
